@@ -8,7 +8,7 @@
 
 menpo3d - Tools for manipulating meshes
 =======================================
-A library inside the [Menpo Project](http://www.menpo.org/) that makes manipulating 3D mesh data a
+A library inside the [Menpo Project](https://menpo.github.io/) that makes manipulating 3D mesh data a
 simple task. In particular, this project provides the ability to import,
 visualize and rasterize 3D meshes. Although 3D meshes can be created within
 the main Menpo project, this package adds the real functionality for working

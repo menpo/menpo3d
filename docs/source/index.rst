@@ -1,7 +1,7 @@
 Menpo3D Documentation
 =====================
 
-Menpo3D is a library inside the `Menpo Project <https://www.menpo.org/>`_ that
+Menpo3D is a library inside the `Menpo Project <https://menpo.github.io/>`_ that
 makes manipulating 3D mesh data a simple task. In particular, it provides the
 ability to import, visualize and rasterize 3D meshes. The 3D meshes
 themselves (:map:`TriMesh`, :map:`ColouredTriMesh` and :map:`TexturedTriMesh`)

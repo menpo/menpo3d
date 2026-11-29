@@ -9,7 +9,7 @@ description = "Menpo library providing tools for 3D Computer Vision research"
 readme = "README.md"
 license = "BSD-3-Clause"
 license-files = ["LICENSE.txt", "AUTHORS.txt"]
-authors = [{ name = "The Menpo Team", email = "hello@menpo.org" }]
+authors = [{ name = "The Menpo Team" }]
 requires-python = ">=3.10"
 dependencies = ["menpo>=0.13", "moderngl>=5.6", "numpy>=1.23", "scipy>=1.0"]
 
@@ -26,7 +26,7 @@ viz = ["menpo3d[viz_notebook,viz_h264,viz_native_window]"]
 opencv = ["opencv-python"]
 
 [project.urls]
-Homepage = "https://www.menpo.org"
+Homepage = "https://menpo.github.io"
 Source = "https://github.com/menpo/menpo3d"
 Documentation = "https://menpo3d.readthedocs.io/en/stable/"
 
