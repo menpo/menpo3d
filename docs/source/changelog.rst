@@ -5,10 +5,48 @@ Changelog
 
 For releases before 0.10.0 see the `GitHub releases <https://github.com/menpo/menpo3d/releases>`_.
 
-0.10.1 (2026/11/21)
+0.11.0 (unreleased)
 -------------------
 
-**Fixed.** ``mesh.view_landmarks()`` (and ``view_landmarks()`` on a point cloud) raised
+**Breaking changes.** menpo3d 0.11 needs **menpo >= 0.13**, whose PCA models never write
+to their own arrays (`#98`_):
+
+- ``LucasKanadeMMFitter`` no longer deep-copies the morphable model for every scale: each
+  scale gets a shallow copy whose shape and texture models are menpo's ``trim_components()``
+  models (they share memory with the original and cannot change it). The model you pass is
+  left as it is.
+- ``MultilinearModel.n_active_components`` is **removed**. Use ``n_components`` (the sum) and
+  the new ``trim_components(n)``, which takes a number per model or one number for the first
+  model, as the old setter did.
+- ``ShapeModel.project(n_components=k)`` projects onto ``model.trim_components(k)``. It used
+  to set the number on the model and put it back afterwards (not restored if anything
+  raised in between).
+
+New:
+
+- ``menpo3d.mesh.merge_duplicate_points(mesh, return_index=False)`` for a ``TriMesh``,
+  ``ColouredTriMesh`` or ``TexturedTriMesh`` merges the points whose position, texture
+  coordinates and colour are identical, keeping the texture seams (`#101`_). The OBJ
+  importer **warns**, with the numbers, when texture coordinates or normals indexed
+  differently from the vertices made every face corner its own point (as the VTK reader
+  did, and datasets built against it index into those points, so the default is
+  unchanged).
+- ``non_rigid_icp``, ``active_non_rigid_icp`` and ``non_rigid_icp_generator`` take
+  ``damping`` (default ``0.0``, nothing changes unless you ask), added to the diagonal of the
+  normal equations of every solve: use it when the system is not positive definite, for
+  example when many vertices have weight 0 (`#99`_).
+
+Fixed:
+
+- NICP no longer hangs in a Jupyter notebook: hiding the prints of METIS closed
+  ``sys.stdout``, which hangs in ipykernel 6. It redirects the file descriptor and restores
+  it (`#99`_).
+- The edge mask of NICP is about the boundary triangles of the *target*, as the nearest
+  points are, and is a list of triangles, not a boolean mask compared with triangle numbers
+  (`#100`_). Only ``mask_edges`` and ``prop_omitted_edges``, reported with every iteration,
+  change; the result of NICP does not.
+
+Also fixed (`#97`_): ``mesh.view_landmarks()`` (and ``view_landmarks()`` on a point cloud) raised
 ``ValueError: Invalid RGBA argument: None`` unless a ``marker_colour`` was given. menpo passes
 ``None`` for a colour that was not chosen, and the 3D viewers did not accept it. ``None`` now
 means the viewer's own default: red for markers, lines and meshes, black for the point numbers
@@ -17,9 +55,17 @@ predecessors (the Mayavi viewers), so older versions are probably affected too.
 
 Github Pull Requests
 ....................
+- `#98`_ Use menpo's trimmed PCA models (fitter, MultilinearModel, ShapeModel.project) (@patricksnape)
+- `#99`_ NICP: do not close sys.stdout, add a stability factor to the solve (@patricksnape)
+- `#100`_ NICP: the edge mask is about the boundary triangles of the target (@patricksnape)
+- `#101`_ Warn on an OBJ with one point per face corner, and add merge_duplicate_points (@patricksnape)
 - `#97`_ Draw with the default colour when menpo passes None, so that view_landmarks works (@patricksnape)
 
 .. _#97: https://github.com/menpo/menpo3d/pull/97
+.. _#98: https://github.com/menpo/menpo3d/pull/98
+.. _#99: https://github.com/menpo/menpo3d/pull/99
+.. _#100: https://github.com/menpo/menpo3d/pull/100
+.. _#101: https://github.com/menpo/menpo3d/pull/101
 
 0.10.0 (2026/11/21)
 -------------------
