@@ -1,7 +1,19 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
 from menpo3d.result import (
     ParametricIterativeResult,
     MultiScaleParametricIterativeResult,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from menpo.image.base import Image
+    from menpo.shape.mesh.base import TriMesh
+    from menpo.transform.homogeneous.affine import Affine
+    from numpy.typing import NDArray
+    from menpo3d.camera import OrthographicCamera
 
 
 class MMAlgorithmResult(ParametricIterativeResult):
@@ -55,16 +67,16 @@ class MMAlgorithmResult(ParametricIterativeResult):
 
     def __init__(
         self,
-        shape_parameters,
-        texture_parameters,
-        meshes,
-        camera_transforms,
-        image=None,
-        initial_mesh=None,
-        initial_camera_transform=None,
-        gt_mesh=None,
-        costs=None,
-    ):
+        shape_parameters: Sequence[NDArray[Any]],
+        texture_parameters: Sequence[NDArray[Any]],
+        meshes: Sequence[TriMesh],
+        camera_transforms: Sequence[OrthographicCamera],
+        image: Image | None = None,
+        initial_mesh: TriMesh | None = None,
+        initial_camera_transform: OrthographicCamera | None = None,
+        gt_mesh: TriMesh | None = None,
+        costs: Sequence[float] | None = None,
+    ) -> None:
         super(MMAlgorithmResult, self).__init__(
             shape_parameters=shape_parameters,
             meshes=meshes,
@@ -75,10 +87,10 @@ class MMAlgorithmResult(ParametricIterativeResult):
             gt_mesh=gt_mesh,
             costs=costs,
         )
-        self._texture_parameters = texture_parameters
+        self._texture_parameters: list[NDArray[Any]] = list(texture_parameters)
 
     @property
-    def texture_parameters(self):
+    def texture_parameters(self) -> list[NDArray[Any]]:
         r"""
         Returns the `list` of texture parameters obtained at each iteration
         of the fitting process. The `list` includes the parameters of the
@@ -126,13 +138,13 @@ class MMResult(MultiScaleParametricIterativeResult):
 
     def __init__(
         self,
-        results,
-        affine_transforms,
-        n_scales,
-        image=None,
-        gt_mesh=None,
-        model_landmarks_index=None,
-    ):
+        results: Sequence[MMAlgorithmResult],
+        affine_transforms: Sequence[Affine],
+        n_scales: int,
+        image: Image | None = None,
+        gt_mesh: TriMesh | None = None,
+        model_landmarks_index: Sequence[int] | NDArray[Any] | None = None,
+    ) -> None:
         super(MMResult, self).__init__(
             results=results,
             affine_transforms=affine_transforms,
@@ -142,14 +154,14 @@ class MMResult(MultiScaleParametricIterativeResult):
             model_landmarks_index=model_landmarks_index,
         )
         # Create texture parameters list
-        self._texture_parameters = None
+        self._texture_parameters: list[NDArray[Any]] | None = None
         if results[0].texture_parameters is not None:
             self._texture_parameters = []
             for r in results:
                 self._texture_parameters += r.texture_parameters
 
     @property
-    def texture_parameters(self):
+    def texture_parameters(self) -> list[NDArray[Any]] | None:
         r"""
         Returns the `list` of texture parameters obtained at each iteration
         of the fitting process. The `list` includes the parameters of the

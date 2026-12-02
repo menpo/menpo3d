@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
 from pathlib import Path
 
 from menpo.io.output.base import (
@@ -9,8 +13,18 @@ from menpo.io.output.base import (
 )
 from menpo.io.output.extensions import image_types
 
+if TYPE_CHECKING:
+    from menpo.shape.labelled import LabelledPointUndirectedGraph
+    from menpo.shape.pointcloud import PointCloud
+    from menpo.io.types import ExportTarget
 
-def export_landmark_file(landmark_group, fp, extension=None, overwrite=False):
+
+def export_landmark_file(
+    landmark_group: PointCloud | LabelledPointUndirectedGraph,
+    fp: ExportTarget,
+    extension: str | None = None,
+    overwrite: bool = False,
+) -> None:
     r"""
     Exports a given landmark group. The ``fp`` argument can be either
     or a `str` or any Python type that acts like a file. If a file is provided,
@@ -52,7 +66,13 @@ def export_landmark_file(landmark_group, fp, extension=None, overwrite=False):
     _export(landmark_group, fp, landmark_types, extension, overwrite)
 
 
-def export_mesh(mesh, fp, extension=None, overwrite=False, **kwargs):
+def export_mesh(
+    mesh: PointCloud,
+    fp: ExportTarget,
+    extension: str | None = None,
+    overwrite: bool = False,
+    **kwargs: Any,
+) -> None:
     r"""
     Exports a given mesh. The ``fp`` argument can be either
     a `str` or any Python type that acts like a file. If a file is provided,
@@ -100,16 +120,27 @@ def export_mesh(mesh, fp, extension=None, overwrite=False, **kwargs):
             fp, mesh_types, extension, overwrite, return_extension=True
         )
     if extension in mesh_types_paths_only:
+        # a file handle with a paths-only extension fails in Path(fp) there
         _export_paths_only(
-            mesh, fp, mesh_types, extension, overwrite, exporter_kwargs=kwargs
+            mesh,
+            fp,  # type: ignore[arg-type]
+            mesh_types,
+            extension,
+            overwrite,
+            exporter_kwargs=kwargs,
         )
     else:
         _export(mesh, fp, mesh_types, extension, overwrite, exporter_kwargs=kwargs)
 
 
 def export_textured_mesh(
-    mesh, file_path, extension=None, texture_extension=".jpg", overwrite=False, **kwargs
-):
+    mesh: PointCloud,
+    file_path: Path | str,
+    extension: str | None = None,
+    texture_extension: str = ".jpg",
+    overwrite: bool = False,
+    **kwargs: Any,
+) -> None:
     r"""
     Exports a given textured mesh. The ``filepath`` argument must be a string
     containing the filepath to write the mesh out to. Unlike the other export

@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
 from collections import OrderedDict
 from functools import partial
 import numpy as np
@@ -6,12 +10,18 @@ from scipy.sparse import csr_matrix
 from menpo.io.input.landmark import pts_importer
 from menpo.shape import PointCloud, LabelledPointUndirectedGraph
 
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
+    from pathlib import Path
+
 
 pts_mesh_importer = partial(pts_importer, image_origin=False)
 pts_mesh_importer.__doc__ = pts_importer.__doc__
 
 
-def lm3_importer(filepath, asset=None, **kwargs):
+def lm3_importer(
+    filepath: Path, asset: Any = None, **kwargs: Any
+) -> LabelledPointUndirectedGraph:
     r"""
     Importer for the LM3 file format from the bosphorus dataset. This is a 3D
     landmark type and so it is assumed it only applies to meshes.
@@ -71,10 +81,10 @@ def lm3_importer(filepath, asset=None, **kwargs):
     # First line says how many landmarks there are: 24 Landmarks
     # So pop it off the front
     num_points = int(landmark_text.pop(0).split()[0])
-    xs = []
-    ys = []
-    zs = []
-    labels = []
+    xs: list[float] = []
+    ys: list[float] = []
+    zs: list[float] = []
+    labels: list[str] = []
 
     # The lines then alternate between the labels and the coordinates
     for i in range(num_points * 2):
@@ -89,23 +99,22 @@ def lm3_importer(filepath, asset=None, **kwargs):
             ys.append(float(p[1]))
             zs.append(float(p[2]))
 
-    xs = np.array(xs, dtype=np.float64).reshape((-1, 1))
-    ys = np.array(ys, dtype=np.float64).reshape((-1, 1))
-    zs = np.array(zs, dtype=np.float64).reshape((-1, 1))
+    x_col = np.array(xs, dtype=np.float64).reshape((-1, 1))
+    y_col = np.array(ys, dtype=np.float64).reshape((-1, 1))
+    z_col = np.array(zs, dtype=np.float64).reshape((-1, 1))
 
-    points = np.hstack([xs, ys, zs])
+    points = np.hstack([x_col, y_col, z_col])
     # Create the mask whereby there is one landmark per label
     # (identity matrix)
-    masks = np.eye(num_points).astype(bool)
-    masks = np.vsplit(masks, num_points)
-    masks = [np.squeeze(m) for m in masks]
+    identity = np.eye(num_points).astype(bool)
+    masks = [np.squeeze(m) for m in np.vsplit(identity, num_points)]
     labels_to_masks = OrderedDict(zip(labels, masks))
 
     empty_adj_matrix = csr_matrix((num_points, num_points))
     return LabelledPointUndirectedGraph(points, empty_adj_matrix, labels_to_masks)
 
 
-def lan_importer(filepath, asset=None, **kwargs):
+def lan_importer(filepath: Path, asset: Any = None, **kwargs: Any) -> PointCloud:
     r"""
     Importer for the LAN file format for the GOSH dataset. This is a 3D
     landmark type and so it is assumed it only applies to meshes.
@@ -135,7 +144,9 @@ def lan_importer(filepath, asset=None, **kwargs):
     return PointCloud(points)
 
 
-def bnd_importer(filepath, asset=None, **kwargs):
+def bnd_importer(
+    filepath: Path, asset: Any = None, **kwargs: Any
+) -> LabelledPointUndirectedGraph:
     r"""
     Importer for the BND file format for the BU-3DFE dataset. This is a 3D
     landmark type and so it is assumed it only applies to meshes.
@@ -172,11 +183,10 @@ def bnd_importer(filepath, asset=None, **kwargs):
         The landmarks including appropriate labels.
     """
     with open(str(filepath), "r") as f:
-        points = f.read()
+        text = f.read()
 
     # Remove blank lines
-    landmark_text = [l for l in points.splitlines() if l.rstrip()]
-    landmark_text = [l.split() for l in landmark_text]
+    landmark_text = [l.split() for l in text.splitlines() if l.rstrip()]
 
     n_points = len(landmark_text)
     points = np.zeros([n_points, 3])
@@ -200,7 +210,7 @@ def bnd_importer(filepath, asset=None, **kwargs):
     return LabelledPointUndirectedGraph(points, empty_adj_matrix, labels_to_masks)
 
 
-def _indices_to_mask(n_points, indices):
+def _indices_to_mask(n_points: int, indices: NDArray[Any]) -> NDArray[Any]:
     """
     Helper function to turn an array of indices in to a boolean mask.
 

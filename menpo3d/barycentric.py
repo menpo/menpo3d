@@ -1,18 +1,32 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
 import numpy as np
 from menpo.shape import PointCloud, TriMesh, ColouredTriMesh, TexturedTriMesh
 
+if TYPE_CHECKING:
+    from menpo.shape.labelled import LabelledPointUndirectedGraph
+    from numpy.typing import NDArray
 
-def barycentric_coordinates(point, a, b, c):
+
+def barycentric_coordinates(
+    point: NDArray[Any], a: NDArray[Any], b: NDArray[Any], c: NDArray[Any]
+) -> NDArray[Any]:
     T = np.hstack(((a - c)[:, None], (b - c)[:, None]))
     return np.linalg.lstsq(T, point - c)[0]
 
 
-def barycentric_coordinates_for_indices(mesh, tri_index, point):
+def barycentric_coordinates_for_indices(
+    mesh: TriMesh, tri_index: int, point: NDArray[Any]
+) -> NDArray[Any]:
     a, b, c = mesh.points[mesh.trilist[tri_index]]
     return barycentric_coordinates(point, a, b, c)
 
 
-def barycentric_points_from_contained_points(self, pointcloud, tri_index):
+def barycentric_points_from_contained_points(
+    self: TriMesh, pointcloud: PointCloud, tri_index: NDArray[Any]
+) -> NDArray[Any]:
     # http://gamedev.stackexchange.com/questions/23743/whats-the-most-efficient-way-to-find-barycentric-coordinates
     abc_per_tri = self.points[self.trilist[tri_index]]
 
@@ -37,7 +51,9 @@ def barycentric_points_from_contained_points(self, pointcloud, tri_index):
     return np.vstack([u, v, w]).T
 
 
-def snap_pointcloud_to_surface(self, pointcloud):
+def snap_pointcloud_to_surface(
+    self: TriMesh, pointcloud: LabelledPointUndirectedGraph | PointCloud
+) -> tuple[PointCloud, NDArray[Any]]:
     r"""Constrain points in a :map:`PointCloud` to lie as close as possible to
     this :map:`TriMesh`.
 
@@ -62,7 +78,9 @@ def snap_pointcloud_to_surface(self, pointcloud):
     return PointCloud(snapped_points, copy=False), indices
 
 
-def barycentric_coordinates_of_pointcloud(self, pointcloud):
+def barycentric_coordinates_of_pointcloud(
+    self: TriMesh, pointcloud: LabelledPointUndirectedGraph
+) -> tuple[NDArray[Any], NDArray[Any]]:
     r"""Return the barycentric coordinates of points in a :map:`PointCloud`
     that have been constrained to lie as close as possible to this
     :map:`TriMesh`.
@@ -82,14 +100,17 @@ def barycentric_coordinates_of_pointcloud(self, pointcloud):
         A tuple of the barycentric coordinates and the indices of the
         triangles involved for each snapped point.
     """
-    p, i = self.snap_pointcloud_to_surface(pointcloud)
+    p, i = snap_pointcloud_to_surface(self, pointcloud)
     bc = barycentric_points_from_contained_points(self, p, i)
     return bc, i
 
 
 def barycentric_coordinate_interpolation(
-    self, per_vertex_interpolant, bcoords, tri_indices
-):
+    self: TriMesh,
+    per_vertex_interpolant: NDArray[Any],
+    bcoords: NDArray[Any],
+    tri_indices: NDArray[Any],
+) -> NDArray[Any]:
     r"""Interpolate some per-vertex value on this mesh using barycentric coordinates.
 
     Parameters
@@ -115,7 +136,9 @@ def barycentric_coordinate_interpolation(
     return np.sum(t * bcoords[..., None], axis=1)
 
 
-def project_barycentric_coordinates(self, bcoords, tri_indices):
+def project_barycentric_coordinates(
+    self: TriMesh, bcoords: NDArray[Any], tri_indices: NDArray[Any]
+) -> PointCloud:
     r"""Projects a set of barycentric coordinates onto this mesh surface,
     returning a :map:`PointCloud`.
 
@@ -134,21 +157,28 @@ def project_barycentric_coordinates(self, bcoords, tri_indices):
     """
     # Interpolate self.points using the more generic
     # barycentric_coordinate_interpolation method
-    interped_points = self.barycentric_coordinate_interpolation(
-        self.points, bcoords, tri_indices
+    interped_points = barycentric_coordinate_interpolation(
+        self, self.points, bcoords, tri_indices
     )
     return PointCloud(interped_points, copy=False)
 
 
-def sample_texture_with_barycentric_coordinates_colour(self, bcoords, tri_indices):
-    return self.barycentric_coordinate_interpolation(self.colours, bcoords, tri_indices)
+def sample_texture_with_barycentric_coordinates_colour(
+    self: ColouredTriMesh, bcoords: NDArray[Any], tri_indices: NDArray[Any]
+) -> NDArray[Any]:
+    return barycentric_coordinate_interpolation(
+        self, self.colours, bcoords, tri_indices
+    )
 
 
 def sample_texture_with_barycentric_coordinates_texture(
-    self, bcoords, tri_indices, order=1
-):
-    sample_points = self.barycentric_coordinate_interpolation(
-        self.tcoords_pixel_scaled().points, bcoords, tri_indices
+    self: TexturedTriMesh,
+    bcoords: NDArray[Any],
+    tri_indices: NDArray[Any],
+    order: int = 1,
+) -> NDArray[Any]:
+    sample_points = barycentric_coordinate_interpolation(
+        self, self.tcoords_pixel_scaled().points, bcoords, tri_indices
     )
     texture = self.texture
     if hasattr(texture, "as_unmasked"):
@@ -159,13 +189,20 @@ def sample_texture_with_barycentric_coordinates_texture(
     return texture.sample(sample_points, order=order).T
 
 
-TriMesh.snap_pointcloud_to_surface = snap_pointcloud_to_surface
-TriMesh.barycentric_coordinates_of_pointcloud = barycentric_coordinates_of_pointcloud
-TriMesh.barycentric_coordinate_interpolation = barycentric_coordinate_interpolation
-TriMesh.project_barycentric_coordinates = project_barycentric_coordinates
-ColouredTriMesh.sample_texture_with_barycentric_coordinates = (
+# Patched onto menpo's mesh classes, which do not declare these attributes.
+TriMesh.snap_pointcloud_to_surface = snap_pointcloud_to_surface  # type: ignore[attr-defined]
+TriMesh.barycentric_coordinates_of_pointcloud = (  # type: ignore[attr-defined]
+    barycentric_coordinates_of_pointcloud
+)
+TriMesh.barycentric_coordinate_interpolation = (  # type: ignore[attr-defined]
+    barycentric_coordinate_interpolation
+)
+TriMesh.project_barycentric_coordinates = (  # type: ignore[attr-defined]
+    project_barycentric_coordinates
+)
+ColouredTriMesh.sample_texture_with_barycentric_coordinates = (  # type: ignore[attr-defined]
     sample_texture_with_barycentric_coordinates_colour
 )
-TexturedTriMesh.sample_texture_with_barycentric_coordinates = (
+TexturedTriMesh.sample_texture_with_barycentric_coordinates = (  # type: ignore[attr-defined]
     sample_texture_with_barycentric_coordinates_texture
 )

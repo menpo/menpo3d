@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING, overload
+
 import warnings
 import json
 
@@ -5,8 +9,36 @@ import numpy as np
 import menpo.io as mio
 from menpo.shape import ColouredTriMesh, TexturedTriMesh, TriMesh, PointCloud
 
+if TYPE_CHECKING:
+    from pathlib import Path
+    from collections.abc import Callable
+    from menpo.image.base import Image
+    from numpy.typing import NDArray
 
-def _construct_shape_type(points, trilist, tcoords, texture, colour_per_vertex):
+
+@overload
+def _construct_shape_type(
+    points: NDArray[Any],
+    trilist: NDArray[Any],
+    tcoords: NDArray[Any] | None,
+    texture: Image | None,
+    colour_per_vertex: NDArray[Any] | None,
+) -> TriMesh: ...
+@overload
+def _construct_shape_type(
+    points: NDArray[Any],
+    trilist: None,
+    tcoords: NDArray[Any] | None,
+    texture: Image | None,
+    colour_per_vertex: NDArray[Any] | None,
+) -> PointCloud: ...
+def _construct_shape_type(
+    points: NDArray[Any],
+    trilist: NDArray[Any] | None,
+    tcoords: NDArray[Any] | None,
+    texture: Image | None,
+    colour_per_vertex: NDArray[Any] | None,
+) -> PointCloud:
     r"""
     Construct the correct Shape subclass given the inputs. TexturedTriMesh
     can only be created when tcoords and texture are available. ColouredTriMesh
@@ -34,6 +66,7 @@ def _construct_shape_type(points, trilist, tcoords, texture, colour_per_vertex):
     """
     # Four different outcomes - either we have a textured mesh, a coloured
     # mesh or just a plain mesh or we fall back to a plain pointcloud.
+    obj: PointCloud
     if trilist is None:
         obj = PointCloud(points, copy=False)
     elif tcoords is not None and texture is not None:
@@ -60,7 +93,12 @@ def _construct_shape_type(points, trilist, tcoords, texture, colour_per_vertex):
     return obj
 
 
-def wrl_importer(filepath, asset=None, texture_resolver=None, **kwargs):
+def wrl_importer(
+    filepath: Path,
+    asset: Any = None,
+    texture_resolver: Callable[..., Any] | None = None,
+    **kwargs: Any,
+) -> TriMesh:
     r"""Allows importing VRML 2.0 meshes.
 
     Reproduces the topology ``vtkVRMLImporter`` produced and, like it, uses the first
@@ -108,7 +146,12 @@ def wrl_importer(filepath, asset=None, texture_resolver=None, **kwargs):
     return _construct_shape_type(points, trilist, tcoords, texture, colour_per_vertex)
 
 
-def obj_importer(filepath, asset=None, texture_resolver=None, **kwargs):
+def obj_importer(
+    filepath: Path,
+    asset: Any = None,
+    texture_resolver: Callable[..., Any] | None = None,
+    **kwargs: Any,
+) -> TriMesh:
     r"""Allows importing Wavefront (OBJ) files.
 
     The topology is the one ``vtkOBJReader`` produced, which datasets built with
@@ -164,7 +207,12 @@ def obj_importer(filepath, asset=None, texture_resolver=None, **kwargs):
     return _construct_shape_type(points, trilist, tcoords, texture, colour_per_vertex)
 
 
-def ply_importer(filepath, asset=None, texture_resolver=None, **kwargs):
+def ply_importer(
+    filepath: Path,
+    asset: Any = None,
+    texture_resolver: Callable[..., Any] | None = None,
+    **kwargs: Any,
+) -> TriMesh:
     r"""Allows importing Polygon File Format (PLY) files.
 
     Positions and texture coordinates are float32, as they were when VTK read them.
@@ -201,16 +249,15 @@ def ply_importer(filepath, asset=None, texture_resolver=None, **kwargs):
 
     tcoords = data.tcoords if texture is not None else None
 
-    scalar_per_vertex = data.colours
-    if scalar_per_vertex is not None:
-        scalar_per_vertex = scalar_per_vertex[:, :3]
+    scalar_per_vertex = None
+    if data.colours is not None:
         # Convert to [0, 1] floats
-        scalar_per_vertex = scalar_per_vertex * (1 / 255.0)
+        scalar_per_vertex = data.colours[:, :3] * (1 / 255.0)
 
     return _construct_shape_type(points, trilist, tcoords, texture, scalar_per_vertex)
 
 
-def stl_importer(filepath, asset=None, **kwargs):
+def stl_importer(filepath: Path, asset: Any = None, **kwargs: Any) -> TriMesh:
     r"""Allows importing Stereolithography CAD (STL) files.
 
     Identical vertices are merged (in order of first appearance) and triangles that
@@ -235,7 +282,12 @@ def stl_importer(filepath, asset=None, **kwargs):
     return _construct_shape_type(points.astype(np.float64), trilist, None, None, None)
 
 
-def mjson_importer(filepath, asset=None, texture_resolver=None, **kwargs):
+def mjson_importer(
+    filepath: Path,
+    asset: Any = None,
+    texture_resolver: Callable[..., Any] | None = None,
+    **kwargs: Any,
+) -> TriMesh:
     r"""
     Import meshes that are in a simple JSON format.
 
@@ -266,11 +318,9 @@ def mjson_importer(filepath, asset=None, texture_resolver=None, **kwargs):
 
     points = np.asarray(mesh_json["points"])
     trilist = np.asarray(mesh_json["trilist"])
-    tcoords = mesh_json.get("tcoords")
-    if tcoords is not None:
-        tcoords = np.asarray(tcoords)
-    colour_per_vertex = mesh_json.get("colour_per_vertex")
-    if colour_per_vertex is not None:
-        colour_per_vertex = np.asarray(colour_per_vertex)
+    tcoords_json = mesh_json.get("tcoords")
+    tcoords = None if tcoords_json is None else np.asarray(tcoords_json)
+    colours_json = mesh_json.get("colour_per_vertex")
+    colour_per_vertex = None if colours_json is None else np.asarray(colours_json)
 
     return _construct_shape_type(points, trilist, tcoords, texture, colour_per_vertex)

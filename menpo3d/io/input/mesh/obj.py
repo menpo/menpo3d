@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
 r"""A VTK-free Wavefront OBJ reader that reproduces ``vtkOBJReader``'s topology exactly.
 
 OBJ lets every face corner pick its own position, texture coordinate and normal
@@ -10,13 +14,24 @@ is a separate step that belongs after import (``menpo3d.mesh.merge_duplicate_poi
 
 import numpy as np
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+    from numpy.typing import NDArray
+
 
 class ObjData:
     r"""What an OBJ file contains, after ``vtkOBJReader``'s point duplication rules."""
 
     def __init__(
-        self, points, counts, connectivity, tcoords, duplicated, n_file_vertices=None
-    ):
+        self,
+        points: NDArray[Any],
+        counts: NDArray[Any],
+        connectivity: NDArray[Any],
+        tcoords: NDArray[Any] | None,
+        duplicated: bool,
+        n_file_vertices: int | None = None,
+    ) -> None:
         self.points = points  # (n, 3) float64
         self.counts = counts  # vertices per face
         self.connectivity = connectivity  # point index of every face corner
@@ -25,7 +40,7 @@ class ObjData:
         self.n_file_vertices = n_file_vertices  # how many ``v`` lines the file has
 
 
-def _index(token, count, line_number):
+def _index(token: str, count: int, line_number: int) -> int:
     value = int(token)
     absolute = count + value if value < 0 else value - 1
     if absolute < 0:
@@ -35,7 +50,7 @@ def _index(token, count, line_number):
     return absolute
 
 
-def _logical_lines(text):
+def _logical_lines(text: str) -> Iterator[tuple[int, str]]:
     r"""``(line_number, text)`` with comments removed and lines ending in a backslash joined to the next, as VTK did."""
     lines = text.lstrip(
         "\ufeff"
@@ -52,7 +67,7 @@ def _logical_lines(text):
             yield number, line
 
 
-def read_obj(path):
+def read_obj(path: Path | str) -> ObjData:
     r"""Parse an OBJ file.
 
     Parameters
@@ -63,8 +78,11 @@ def read_obj(path):
     -------
     data : `ObjData`
     """
-    vertices, vts = [], []
-    counts, face_v, face_t = [], [], []  # face_t: tcoord index per corner, -1 for none
+    vertices: list[tuple[float, float, float]] = []
+    vts: list[tuple[float, float]] = []
+    counts_list: list[int] = []
+    face_v: list[int] = []
+    face_t: list[int] = []  # tcoord index per corner, -1 for none
     n_normals = 0
     match = True  # every vt / vn index equals its v index
 
@@ -99,7 +117,8 @@ def read_obj(path):
                     "A face needs at least 3 vertices (line {})".format(line_number)
                 )
             n_v, n_t = len(vertices), len(vts)
-            corner_v, corner_t = [], []
+            corner_v: list[int] = []
+            corner_t_list: list[int] = []
             has_t = has_n = 0
             for token in tokens:
                 parts = token.split("/")
@@ -107,7 +126,7 @@ def read_obj(path):
                 corner_v.append(v)
                 if len(parts) > 1 and parts[1] != "":
                     t = _index(parts[1], n_t, line_number)
-                    corner_t.append(t)
+                    corner_t_list.append(t)
                     has_t += 1
                     match = match and t == v
                 if len(parts) > 2 and parts[2] != "":
@@ -120,12 +139,12 @@ def read_obj(path):
                         line_number
                     )
                 )
-            counts.append(len(tokens))
+            counts_list.append(len(tokens))
             face_v.extend(corner_v)
-            face_t.extend(corner_t if has_t else [-1] * len(tokens))
+            face_t.extend(corner_t_list if has_t else [-1] * len(tokens))
 
     points = np.array(vertices, dtype=np.float64).reshape(-1, 3)
-    counts = np.array(counts, dtype=np.int64)
+    counts = np.array(counts_list, dtype=np.int64)
     connectivity = np.array(face_v, dtype=np.int64)
     corner_t = np.array(face_t, dtype=np.int64)
     if len(connectivity) and connectivity.max() >= len(points):

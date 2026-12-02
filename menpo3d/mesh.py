@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Any, Literal, TYPE_CHECKING, overload
+
 import numpy as np
 
 from menpo.base import copy_landmarks_and_path
@@ -5,8 +9,21 @@ from menpo.shape import ColouredTriMesh, TexturedTriMesh, TriMesh
 
 from .io.input.mesh.stl import merge_points
 
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
 
-def merge_duplicate_points(mesh, return_index=False):
+
+@overload
+def merge_duplicate_points(
+    mesh: TriMesh, return_index: Literal[False] = False
+) -> TriMesh: ...
+@overload
+def merge_duplicate_points(
+    mesh: TriMesh, return_index: Literal[True]
+) -> tuple[TriMesh, NDArray[Any]]: ...
+def merge_duplicate_points(
+    mesh: TriMesh, return_index: bool = False
+) -> TriMesh | tuple[TriMesh, NDArray[Any]]:
     r"""
     Merges the points of a mesh that are identical, and returns a new mesh.
 
@@ -53,7 +70,7 @@ def merge_duplicate_points(mesh, return_index=False):
                 type(mesh).__name__
             )
         )
-    columns = [mesh.points]
+    columns: list[NDArray[Any]] = [mesh.points]
     if isinstance(mesh, TexturedTriMesh):
         columns.append(mesh.tcoords.points)
     if isinstance(mesh, ColouredTriMesh):
@@ -66,7 +83,7 @@ def merge_duplicate_points(mesh, return_index=False):
     points = mesh.points[first_of_each]
     trilist = index[mesh.trilist]
     if isinstance(mesh, TexturedTriMesh):
-        merged = TexturedTriMesh(
+        merged: TriMesh = TexturedTriMesh(
             points,
             mesh.tcoords.points[first_of_each],
             mesh.texture.copy(),

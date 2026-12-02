@@ -1,3 +1,10 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
 import numpy as np
 from numpy.testing import assert_allclose
 from pytest import raises
@@ -8,7 +15,9 @@ from menpo3d.closest_point import ClosestPointLocator, closest_points_on_triangl
 from menpo3d.extractimage import per_vertex_occlusion_accurate
 
 
-def _brute_force(points, trilist, q, n_samples=200):
+def _brute_force(
+    points: NDArray[Any], trilist: NDArray[Any], q: NDArray[Any], n_samples: int = 200
+) -> NDArray[Any]:
     """Closest point by dense barycentric sampling of every triangle (slow, simple)."""
     a, b, c = (points[trilist[:, i]] for i in range(3))
     u, v = np.meshgrid(np.linspace(0, 1, n_samples), np.linspace(0, 1, n_samples))
@@ -23,7 +32,7 @@ def _brute_force(points, trilist, q, n_samples=200):
     return d.reshape(len(q), -1).min(axis=1)
 
 
-def test_closest_point_matches_brute_force_distance():
+def test_closest_point_matches_brute_force_distance() -> None:
     rng = np.random.RandomState(0)
     points = rng.rand(30, 3)
     trilist = rng.randint(0, 30, (25, 3))
@@ -44,25 +53,25 @@ def test_closest_point_matches_brute_force_distance():
     assert_allclose(on_tri, nearest, atol=1e-9)
 
 
-def test_closest_point_on_a_vertex_returns_the_vertex():
+def test_closest_point_on_a_vertex_returns_the_vertex() -> None:
     mesh = menpo3d.io.import_builtin_asset.bunny_obj()
     nearest, tri = ClosestPointLocator.from_trimesh(mesh)(mesh.points[:50])
     assert_allclose(nearest, mesh.points[:50], atol=1e-12)
     assert all(i in mesh.trilist[t] for i, t in enumerate(tri))
 
 
-def test_closest_point_fails_on_2d_mesh():
+def test_closest_point_fails_on_2d_mesh() -> None:
     with raises(ValueError):
         ClosestPointLocator.from_trimesh(TriMesh(np.random.random((5, 2))))
 
 
-def test_snap_pointcloud_to_surface():
+def test_snap_pointcloud_to_surface() -> None:
     mesh = menpo3d.io.import_builtin_asset.bunny_obj()
     snapped, tri = mesh.snap_pointcloud_to_surface(PointCloud(mesh.points[:10] + 1e-4))
     assert snapped.n_points == 10 and tri.shape == (10,)
 
 
-def test_occlusion_accurate_on_two_stacked_triangles():
+def test_occlusion_accurate_on_two_stacked_triangles() -> None:
     # a small triangle sits above (larger z) a big one: the vertices of the big one under
     # the small one are hidden, the rest are visible
     points = np.array(
@@ -84,7 +93,7 @@ def test_occlusion_accurate_on_two_stacked_triangles():
     assert visible.tolist() == [True, True, True, False, False, False]
 
 
-def test_barycentric_rebuild_returns_same_as_snapped_points():
+def test_barycentric_rebuild_returns_same_as_snapped_points() -> None:
     mesh = menpo3d.io.import_builtin_asset.bunny_obj()
     lms = mesh.landmarks[None]
     bc = mesh.barycentric_coordinates_of_pointcloud(lms)

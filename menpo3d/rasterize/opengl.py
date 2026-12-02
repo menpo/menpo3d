@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Any, ParamSpec, TYPE_CHECKING, TypeVar, cast
+
 import typing as t
 from contextlib import contextmanager
 from enum import IntEnum
@@ -13,6 +17,17 @@ from menpo.shape import ColouredTriMesh, TriMesh
 from menpo.transform import Homogeneous
 
 from .transform import clip_to_image_transform
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from typing import Concatenate
+
+    from menpo.shape.mesh.textured import TexturedTriMesh
+    from menpo.transform.base import ComposableTransform
+    from numpy.typing import NDArray
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
 
 CONTAINING_DIR = Path(__file__).parent
 PASSTHROUGH_TEXTURE_VERT_SHADER = CONTAINING_DIR / "shaders/texture/passthrough.vert"
@@ -30,7 +45,14 @@ class _LOADED_SHADER_TYPE(IntEnum):
     PER_VERTEX = 1
 
 
-def tri_bcoords_for_mesh(mesh):
+def _masked_image(pixels: NDArray[Any], mask: NDArray[Any]) -> MaskedImage:
+    # menpo declares init_from_channels_at_back as returning Image, but it builds cls
+    return cast(
+        "MaskedImage", MaskedImage.init_from_channels_at_back(pixels, mask=mask)
+    )
+
+
+def tri_bcoords_for_mesh(mesh: ColouredTriMesh) -> NDArray[Any]:
     bc_per_tri = np.array([[1, 0], [0, 1], [0, 0]])
     bc = np.tile(bc_per_tri.T, mesh.n_tris).T
 
@@ -39,28 +61,30 @@ def tri_bcoords_for_mesh(mesh):
     return np.hstack((bc, index[:, None]))
 
 
-def dedup_vertices(mesh):
+def dedup_vertices(mesh: ColouredTriMesh) -> tuple[TriMesh, NDArray[Any]]:
     old_to_new = mesh.trilist.ravel()
     new_trilist = np.arange(old_to_new.shape[0]).reshape([-1, 3])
     new_points = mesh.points[old_to_new]
     return TriMesh(new_points, trilist=new_trilist), old_to_new
 
 
-def _verify_opengl_homogeneous_matrix(matrix):
+def _verify_opengl_homogeneous_matrix(matrix: NDArray[Any]) -> NDArray[np.float32]:
     if matrix.shape != (4, 4):
         raise ValueError("OpenGL matrices must have shape (4,4)")
     return np.require(matrix, dtype=np.float32, requirements="C")
 
 
 @contextmanager
-def safe_release(obj):
+def safe_release(obj: moderngl.VertexArray) -> Iterator[moderngl.VertexArray]:
     try:
         yield obj
     except:
         obj.release()
 
 
-def with_context(method):
+def with_context(
+    method: Callable[Concatenate[GLRasterizer, _P], _R],
+) -> Callable[Concatenate[GLRasterizer, _P], _R]:
     """
     Because it's possible to make multiple GLRasterizers in the same Python
     process it's important we ensure that the correct OpenGL context is activated
@@ -70,7 +94,9 @@ def with_context(method):
     """
 
     @wraps(method)
-    def _impl(self, *method_args, **method_kwargs):
+    def _impl(
+        self: GLRasterizer, *method_args: _P.args, **method_kwargs: _P.kwargs
+    ) -> _R:
         with self.opengl_ctx:
             return method(self, *method_args, **method_kwargs)
 
@@ -78,7 +104,10 @@ def with_context(method):
 
 
 class BasePassthroughProgram:
-    def __init__(self, context):
+    packed_vbo: moderngl.Buffer | None
+    index_buffer_vbo: moderngl.Buffer | None
+
+    def __init__(self, context: moderngl.Context) -> None:
         """
         Base program for a "passthrough" shader which just rasterizes the mesh
         without considering any lighting or mesh normals.
@@ -93,45 +122,45 @@ class BasePassthroughProgram:
         self.index_buffer_vbo = None
 
     @property
-    def program(self):
+    def program(self) -> moderngl.Program:
         # Subclasses should lazily instantiate the program to ensure the GL
         # context is valid
-        return None
+        raise NotImplementedError
 
-    def __del__(self):
+    def __del__(self) -> None:
         # Make sure to always release the VBOs when the object is destroyed
         if self.packed_vbo is not None:
             self.packed_vbo.release()
         if self.index_buffer_vbo is not None:
             self.index_buffer_vbo.release()
 
-    def _get_packed_vbo(self, buffer_bytes):
+    def _get_packed_vbo(self, buffer_bytes: bytes) -> None:
         # Handle creating the "packed" vbo which contains the data required
         # for rendering with the shader. buffer_bytes is a bytes array. This
         # tries to "cache" the VBO in the case that repeated rendering of the
         # same mesh is performed
         n_bytes = len(buffer_bytes)
-        if self.packed_vbo is None or n_bytes != self.packed_vbo._size:
+        if self.packed_vbo is None or n_bytes != self.packed_vbo.size:
             if self.packed_vbo is not None:
                 self.packed_vbo.release()
             self.packed_vbo = self.context.buffer(buffer_bytes)
         elif self.packed_vbo is not None:
             self.packed_vbo.write(buffer_bytes)
 
-    def _get_index_buffer_vbo(self, buffer_bytes):
+    def _get_index_buffer_vbo(self, buffer_bytes: bytes) -> None:
         # Handle creating the index buffer vbo which contains the data required
         # for rendering with the shader. buffer_bytes is a bytes array. This
         # tries to "cache" the VBO in the case that repeated rendering of the
         # same mesh is performed
         n_bytes = len(buffer_bytes)
-        if self.index_buffer_vbo is None or n_bytes != self.index_buffer_vbo._size:
+        if self.index_buffer_vbo is None or n_bytes != self.index_buffer_vbo.size:
             if self.index_buffer_vbo is not None:
                 self.index_buffer_vbo.release()
             self.index_buffer_vbo = self.context.buffer(buffer_bytes)
         elif self.index_buffer_vbo is not None:
             self.index_buffer_vbo.write(buffer_bytes)
 
-    def set_mvp(self, mvp_matrix):
+    def set_mvp(self, mvp_matrix: NDArray[Any]) -> None:
         """
         Set the MVP (Model, View, Projection) matrix for the shader. This is
         modelled as a uniform called "MVP".
@@ -142,11 +171,16 @@ class BasePassthroughProgram:
             The combined (Model, View, Projection) matrix to set
         """
         mvp_matrix = np.require(mvp_matrix, dtype=np.float32, requirements=["C"])
-        self.program["MVP"].write(mvp_matrix.tobytes())
+        # the MVP uniform is a plain Uniform, which the moderngl stub can't see
+        cast(moderngl.Uniform, self.program["MVP"]).write(mvp_matrix.tobytes())
 
 
 class TexturePassthroughProgram(BasePassthroughProgram):
-    def __init__(self, context):
+    texture: moderngl.Texture | None
+    _texture_shape: tuple[int, ...] | None
+    _pixels_ref: NDArray[Any] | None
+
+    def __init__(self, context: moderngl.Context) -> None:
         """
         Implements a "passthrough" shader for textured meshes. This just
         rasterizes the mesh without considering any lighting or mesh normals.
@@ -162,13 +196,13 @@ class TexturePassthroughProgram(BasePassthroughProgram):
         self._pixels_ref = None
 
     @cached_property
-    def program(self):
+    def program(self) -> moderngl.Program:
         return self.context.program(
             vertex_shader=PASSTHROUGH_TEXTURE_VERT_SHADER.read_text(encoding="ascii"),
             fragment_shader=PASSTHROUGH_TEXTURE_FRAG_SHADER.read_text(encoding="ascii"),
         )
 
-    def __del__(self):
+    def __del__(self) -> None:
         super().__del__()
         if self.texture is not None:
             self.texture.release()
@@ -176,7 +210,7 @@ class TexturePassthroughProgram(BasePassthroughProgram):
         if self.program is not None:
             self.program.release()
 
-    def _build_texture(self, pixels):
+    def _build_texture(self, pixels: NDArray[Any]) -> None:
         assert pixels.shape[-1] == 3, "Only RGB textures supported"
 
         # Try caching the texture if repeated rendering of the same mesh is
@@ -189,11 +223,13 @@ class TexturePassthroughProgram(BasePassthroughProgram):
             self.texture = self.context.texture(
                 size=shape, components=3, data=pixels.tobytes(), dtype="f4"
             )
-        elif not np.allclose(self._pixels_ref, pixels):
+        elif self._pixels_ref is not None and not np.allclose(self._pixels_ref, pixels):
             assert self.texture is not None
             self.texture.write(pixels.tobytes())
 
-    def create_vao(self, mesh, per_vertex_f3v):
+    def create_vao(
+        self, mesh: TexturedTriMesh, per_vertex_f3v: NDArray[Any]
+    ) -> moderngl.VertexArray:
         """
         Create a simple Vertex Array Object (VAO) that contains the per vertex
         array data used by the shader. Ensures that the correct texture
@@ -225,6 +261,7 @@ class TexturePassthroughProgram(BasePassthroughProgram):
         index_buffer = np.require(mesh.trilist, dtype=np.uint32, requirements=["C"])
         self._get_packed_vbo(packed_buffer.tobytes())
         self._get_index_buffer_vbo(index_buffer.tobytes())
+        assert self.packed_vbo is not None  # built by _get_packed_vbo
         # Note the ordering of the inputs list matches the ordering of the
         # packed vector above
         return self.context.simple_vertex_array(
@@ -238,7 +275,7 @@ class TexturePassthroughProgram(BasePassthroughProgram):
 
 
 class PerVertexPassthroughProgram(BasePassthroughProgram):
-    def __init__(self, context):
+    def __init__(self, context: moderngl.Context) -> None:
         """
         Implements a "passthrough" shader for coloured meshes. This just
         rasterizes the mesh without considering any lighting or mesh normals.
@@ -251,7 +288,7 @@ class PerVertexPassthroughProgram(BasePassthroughProgram):
         super().__init__(context)
 
     @cached_property
-    def program(self):
+    def program(self) -> moderngl.Program:
         return self.context.program(
             vertex_shader=PASSTHROUGH_PER_VERTEX_VERT_SHADER.read_text(
                 encoding="ascii"
@@ -261,13 +298,15 @@ class PerVertexPassthroughProgram(BasePassthroughProgram):
             ),
         )
 
-    def __del__(self):
+    def __del__(self) -> None:
         super().__del__()
         # Release program last
         if self.program is not None:
             self.program.release()
 
-    def create_vao(self, mesh, per_vertex_f3v):
+    def create_vao(
+        self, mesh: ColouredTriMesh, per_vertex_f3v: NDArray[Any]
+    ) -> moderngl.VertexArray:
         """
         Create a simple Vertex Array Object (VAO) that contains the per vertex
         array data used by the shader. Ensures that the per-vertex colour has
@@ -299,6 +338,7 @@ class PerVertexPassthroughProgram(BasePassthroughProgram):
         index_buffer = np.require(mesh.trilist, dtype=np.uint32, requirements=["C"])
         self._get_packed_vbo(packed_buffer.tobytes())
         self._get_index_buffer_vbo(index_buffer.tobytes())
+        assert self.packed_vbo is not None  # built by _get_packed_vbo
         return self.context.simple_vertex_array(
             self.program,
             self.packed_vbo,
@@ -310,6 +350,16 @@ class PerVertexPassthroughProgram(BasePassthroughProgram):
 
 
 class GLRasterizer:
+    _model_matrix: NDArray[Any]
+    _view_matrix: NDArray[Any]
+    _projection_matrix: NDArray[Any]
+    _shader_type: _LOADED_SHADER_TYPE | None
+    # the program for the mesh type being rasterized; set by
+    # _set_active_program_by_mesh_type
+    _active_program: TexturePassthroughProgram | PerVertexPassthroughProgram | None
+    _texture_program: TexturePassthroughProgram | None
+    _per_vertex_program: PerVertexPassthroughProgram | None
+
     def __init__(
         self,
         width: int = 1024,
@@ -340,29 +390,29 @@ class GLRasterizer:
         self._per_vertex_program = None
 
     @cached_property
-    def _f3v_renderbuffer(self):
+    def _f3v_renderbuffer(self) -> moderngl.Renderbuffer:
         # Lazily instantiate all buffers to ensure the GL context is active
         return self.opengl_ctx.renderbuffer(self.size, components=3, dtype="f4")
 
     @cached_property
-    def _rgba_renderbuffer(self):
+    def _rgba_renderbuffer(self) -> moderngl.Renderbuffer:
         # Lazily instantiate all buffers to ensure the GL context is active
         return self.opengl_ctx.renderbuffer(self.size, components=4, dtype="f4")
 
     @cached_property
-    def _depth_renderbuffer(self):
+    def _depth_renderbuffer(self) -> moderngl.Renderbuffer:
         # Lazily instantiate all buffers to ensure the GL context is active
         return self.opengl_ctx.depth_renderbuffer(self.size)
 
     @cached_property
-    def _fbo(self):
+    def _fbo(self) -> moderngl.Framebuffer:
         # Lazily instantiate all buffers to ensure the GL context is active
         return self.opengl_ctx.framebuffer(
             [self._rgba_renderbuffer, self._f3v_renderbuffer],
             self._depth_renderbuffer,
         )
 
-    def __del__(self):
+    def __del__(self) -> None:
         # Ensure we avoid memory leaks by manually releasing all moderngl
         # objects
         self._rgba_renderbuffer.release()
@@ -370,70 +420,70 @@ class GLRasterizer:
         self._depth_renderbuffer.release()
 
     @property
-    def size(self):
+    def size(self) -> tuple[int, int]:
         return self.width, self.height
 
     @property
-    def model_matrix(self):
+    def model_matrix(self) -> NDArray[Any]:
         return self._model_matrix
 
     @model_matrix.setter
-    def model_matrix(self, value):
+    def model_matrix(self, value: NDArray[Any]) -> None:
         self._model_matrix = _verify_opengl_homogeneous_matrix(value)
 
     @property
-    def view_matrix(self):
+    def view_matrix(self) -> NDArray[Any]:
         return self._view_matrix
 
     @view_matrix.setter
-    def view_matrix(self, value):
+    def view_matrix(self, value: NDArray[Any]) -> None:
         self._view_matrix = _verify_opengl_homogeneous_matrix(value)
 
     @property
-    def projection_matrix(self):
+    def projection_matrix(self) -> NDArray[Any]:
         return self._projection_matrix
 
     @projection_matrix.setter
-    def projection_matrix(self, value):
+    def projection_matrix(self, value: NDArray[Any]) -> None:
         self._projection_matrix = _verify_opengl_homogeneous_matrix(value)
 
     @property
-    def mvp_matrix(self):
+    def mvp_matrix(self) -> NDArray[Any]:
         return np.linalg.multi_dot(
             [self.projection_matrix, self.view_matrix, self.model_matrix]
         )
 
     @property
-    def model_to_clip_matrix(self):
+    def model_to_clip_matrix(self) -> NDArray[Any]:
         return np.dot(
             self.projection_matrix, np.dot(self.view_matrix, self.model_matrix)
         )
 
     @property
-    def model_transform(self):
+    def model_transform(self) -> Homogeneous:
         return Homogeneous(self.model_matrix)
 
     @property
-    def view_transform(self):
+    def view_transform(self) -> Homogeneous:
         return Homogeneous(self.view_matrix)
 
     @property
-    def projection_transform(self):
+    def projection_transform(self) -> Homogeneous:
         return Homogeneous(self.projection_matrix)
 
     @property
-    def mvp_transform(self):
+    def mvp_transform(self) -> Homogeneous:
         return Homogeneous(self.mvp_matrix)
 
     @property
-    def model_to_clip_transform(self):
+    def model_to_clip_transform(self) -> Homogeneous:
         r"""
         Transform that takes 3D points from model space to 3D clip space
         """
         return Homogeneous(self.model_to_clip_matrix)
 
     @property
-    def clip_to_image_transform(self):
+    def clip_to_image_transform(self) -> Homogeneous:
         r"""
         Affine transform that converts 3D clip space coordinates into 2D image
         space coordinates
@@ -441,27 +491,29 @@ class GLRasterizer:
         return clip_to_image_transform(self.width, self.height)
 
     @property
-    def model_to_image_transform(self):
+    def model_to_image_transform(self) -> ComposableTransform:
         r"""
         TransformChain from 3D model space to 2D image space.
         """
         return self.model_to_clip_transform.compose_before(self.clip_to_image_transform)
 
-    def _set_active_program_to_texture(self):
+    def _set_active_program_to_texture(self) -> None:
         # Ensure that we only build a single texture program per rasterizer
         if self._texture_program is None:
             self._texture_program = TexturePassthroughProgram(self.opengl_ctx)
         self._active_program = self._texture_program
         self._shader_type = _LOADED_SHADER_TYPE.TEXTURE
 
-    def _set_active_program_to_per_vertex(self):
+    def _set_active_program_to_per_vertex(self) -> None:
         # Ensure that we only build a single per vertex program per rasterizer
         if self._per_vertex_program is None:
             self._per_vertex_program = PerVertexPassthroughProgram(self.opengl_ctx)
         self._active_program = self._per_vertex_program
         self._shader_type = _LOADED_SHADER_TYPE.PER_VERTEX
 
-    def _set_active_program_by_mesh_type(self, mesh):
+    def _set_active_program_by_mesh_type(
+        self, mesh: ColouredTriMesh | TexturedTriMesh
+    ) -> None:
         # Set the active program based on the input mesh type - this allows
         # lazy instantiation of the program
         if hasattr(mesh, "tcoords"):
@@ -475,7 +527,12 @@ class GLRasterizer:
             )
 
     @with_context
-    def _rasterize(self, mesh, per_vertex_f3v, fetch_f3v=True):
+    def _rasterize(
+        self,
+        mesh: ColouredTriMesh | TexturedTriMesh,
+        per_vertex_f3v: NDArray[Any],
+        fetch_f3v: bool = True,
+    ) -> tuple[NDArray[np.float32], NDArray[np.float32] | None, NDArray[np.bool_]]:
         """
         This defines the main rasterize method with moderngl. Ensures that
         the program is setup correctly and that the outputs are also parsed
@@ -503,15 +560,23 @@ class GLRasterizer:
         mask : ndarray bool, [H, W, 1]
             True where pixels were written to, False otherwise
         """
-        self._active_program.set_mvp(self.mvp_matrix)
-        vao = self._active_program.create_vao(mesh, per_vertex_f3v)
+        program = self._active_program
+        assert program is not None  # set by _set_active_program_by_mesh_type
+        program.set_mvp(self.mvp_matrix)
+        # The program was picked from the mesh type (tcoords or colours), which the
+        # type system cannot see
+        if isinstance(program, TexturePassthroughProgram):
+            vao = program.create_vao(cast("TexturedTriMesh", mesh), per_vertex_f3v)
+        else:
+            vao = program.create_vao(cast("ColouredTriMesh", mesh), per_vertex_f3v)
 
         # Rendering
         self._fbo.use()
         self.opengl_ctx.clear(1.0, 1.0, 1.0, 0.0)
         self.opengl_ctx.enable(moderngl.DEPTH_TEST | moderngl.CULL_FACE)
-        if self._shader_type == _LOADED_SHADER_TYPE.TEXTURE:
-            self._active_program.texture.use()
+        if isinstance(program, TexturePassthroughProgram):
+            assert program.texture is not None  # built by create_vao
+            program.texture.use()
 
         with safe_release(vao):
             vao.render()
@@ -527,19 +592,23 @@ class GLRasterizer:
         if fetch_f3v:
             f3v_data = self._fbo.read(components=3, attachment=1, dtype="f4")
 
-        rgba_image = np.frombuffer(rgba_data, dtype=np.float32)
-        rgba_image = rgba_image.reshape(self.height, self.width, 4)[::-1]
-        rgba_image = np.require(rgba_image, dtype=np.float32, requirements=["C"])
+        rgba_flat = np.frombuffer(rgba_data, dtype=np.float32)
+        rgba_flipped = rgba_flat.reshape(self.height, self.width, 4)[::-1]
+        rgba_image = np.require(rgba_flipped, dtype=np.float32, requirements=["C"])
 
         f3v_image = None
         if f3v_data is not None:
-            f3v_image = np.frombuffer(f3v_data, dtype=np.float32)
-            f3v_image = f3v_image.reshape(self.height, self.width, 3)[::-1]
-            f3v_image = np.require(f3v_image, dtype=np.float32, requirements=["C"])
+            f3v_flat = np.frombuffer(f3v_data, dtype=np.float32)
+            f3v_flipped = f3v_flat.reshape(self.height, self.width, 3)[::-1]
+            f3v_image = np.require(f3v_flipped, dtype=np.float32, requirements=["C"])
 
         return rgba_image[..., :3], f3v_image, rgba_image[..., -1].astype(bool)
 
-    def rasterize_mesh_with_f3v_interpolant(self, mesh, per_vertex_f3v=None):
+    def rasterize_mesh_with_f3v_interpolant(
+        self,
+        mesh: ColouredTriMesh | TexturedTriMesh,
+        per_vertex_f3v: NDArray[Any] | None = None,
+    ) -> tuple[MaskedImage, MaskedImage]:
         r"""
         Rasterize the object to an image and generate an interpolated
         3-float image from a per vertex float 3 vector.
@@ -574,9 +643,10 @@ class GLRasterizer:
         self._set_active_program_by_mesh_type(mesh)
 
         rgb_pixels, f3v_pixels, mask = self._rasterize(mesh, per_vertex_f3v)
+        assert f3v_pixels is not None  # fetch_f3v defaults to True
         images = (
-            MaskedImage.init_from_channels_at_back(rgb_pixels, mask=mask),
-            MaskedImage.init_from_channels_at_back(f3v_pixels, mask=mask),
+            _masked_image(rgb_pixels, mask),
+            _masked_image(f3v_pixels, mask),
         )
 
         # Transform all landmarks and set them on the image
@@ -586,7 +656,9 @@ class GLRasterizer:
 
         return images
 
-    def rasterize_mesh_with_shape_image(self, mesh):
+    def rasterize_mesh_with_shape_image(
+        self, mesh: ColouredTriMesh | TexturedTriMesh
+    ) -> tuple[MaskedImage, MaskedImage]:
         r"""Rasterize a mesh and additionally generate an interpolated
         3-float image from the shape information on the mesh.
 
@@ -611,7 +683,7 @@ class GLRasterizer:
             mesh, per_vertex_f3v=mesh.points
         )
 
-    def rasterize_mesh(self, mesh):
+    def rasterize_mesh(self, mesh: ColouredTriMesh | TexturedTriMesh) -> MaskedImage:
         r"""Rasterize a mesh to an image.
 
         Parameters
@@ -628,24 +700,26 @@ class GLRasterizer:
 
         per_vertex_f3v = np.zeros(mesh.points.shape, dtype=np.float32)
         rgb_pixels, _, mask = self._rasterize(mesh, per_vertex_f3v, fetch_f3v=False)
-        image = MaskedImage.init_from_channels_at_back(rgb_pixels, mask=mask)
+        image = _masked_image(rgb_pixels, mask)
         image.landmarks = self.model_to_image_transform.apply(mesh.landmarks)
 
         return image
 
-    def rasterize_barycentric_coordinate_image(self, mesh):
+    def rasterize_barycentric_coordinate_image(
+        self, mesh: ColouredTriMesh
+    ) -> tuple[MaskedImage, MaskedImage]:
         # Convert the mesh into a version with one vertex per triangle
-        mesh, _ = dedup_vertices(mesh)
+        deduped, _ = dedup_vertices(mesh)
         # The rasterizer picks its shader from the type of the mesh and only
         # knows about coloured and textured meshes: the colours are not used
-        mesh = ColouredTriMesh(
-            mesh.points, mesh.trilist, colours=np.zeros(mesh.points.shape)
+        coloured = ColouredTriMesh(
+            deduped.points, deduped.trilist, colours=np.zeros(deduped.points.shape)
         )
 
-        per_vertex_f3v = tri_bcoords_for_mesh(mesh)
+        per_vertex_f3v = tri_bcoords_for_mesh(coloured)
 
         images = self.rasterize_mesh_with_f3v_interpolant(
-            mesh, per_vertex_f3v=per_vertex_f3v
+            coloured, per_vertex_f3v=per_vertex_f3v
         )
 
         # the interpolated image is [tri_index, alpha, beta]

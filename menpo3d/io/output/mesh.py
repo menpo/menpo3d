@@ -1,10 +1,20 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
 import numpy as np
 
 from menpo.io.output.base import _enforce_only_paths_supported
 from menpo.shape.mesh import TexturedTriMesh
 
+if TYPE_CHECKING:
+    from menpo.shape.mesh.base import TriMesh
+    from numpy.typing import NDArray
+    from pathlib import Path
+    from typing import BinaryIO
 
-def obj_exporter(mesh, file_handle, **kwargs):
+
+def obj_exporter(mesh: TriMesh, file_handle: BinaryIO, **kwargs: Any) -> None:
     r"""
     Given a file handle to write in to (which should act like a Python `file`
     object), write out the mesh data. No value is returned.
@@ -38,7 +48,9 @@ def obj_exporter(mesh, file_handle, **kwargs):
             file_handle.write("f {} {} {}\n".format(*t).encode("utf-8"))
 
 
-def ply_exporter(mesh, file_path, binary=False, **kwargs):
+def ply_exporter(
+    mesh: TriMesh, file_path: Path | str, binary: bool = False, **kwargs: Any
+) -> None:
     r"""
     Given a file path to write in to write out the mesh data.
     No value is returned. Only file paths are supported and if a file handle
@@ -62,7 +74,7 @@ def ply_exporter(mesh, file_path, binary=False, **kwargs):
     file_path = _enforce_only_paths_supported(file_path, "PLY")
 
     # float32 vertex data, matching what the previous (VTK based) writer produced
-    columns = [mesh.points.astype(np.float32)]
+    columns: list[NDArray[Any]] = [mesh.points.astype(np.float32)]
     names = ["x", "y", "z"]
     if isinstance(mesh, TexturedTriMesh):
         columns.append(mesh.tcoords.points.astype(np.float32))

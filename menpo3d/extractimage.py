@@ -1,9 +1,22 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from menpo.image import Image, MaskedImage
+    from menpo.shape import ColouredTriMesh, TexturedTriMesh, TriMesh
+    from menpo.transform import Transform
+    from numpy.typing import NDArray
+
 import numpy as np
 from menpo3d.rasterize import model_to_clip_transform
 from menpo.shape import PointCloud
 
 
-def render_hi_res_shape_image(mesh, render_width=3000):
+def render_hi_res_shape_image(
+    mesh: ColouredTriMesh | TexturedTriMesh, render_width: int = 3000
+) -> tuple[Transform, MaskedImage]:
     from .rasterize import GLRasterizer
 
     h, w = mesh.range()[:2]
@@ -18,7 +31,12 @@ def render_hi_res_shape_image(mesh, render_width=3000):
     return r.model_to_image_transform, r.rasterize_mesh_with_shape_image(mesh)[1]
 
 
-def per_vertex_occlusion(mesh, err_proportion=0.0001, err_norm="z", render_width=3000):
+def per_vertex_occlusion(
+    mesh: ColouredTriMesh | TexturedTriMesh,
+    err_proportion: float = 0.0001,
+    err_norm: str = "z",
+    render_width: int = 3000,
+) -> NDArray[Any]:
     # Render a high-resolution shape image for visibility testing
     model_to_image_transform, shape_image = render_hi_res_shape_image(
         mesh, render_width=render_width
@@ -37,7 +55,9 @@ def per_vertex_occlusion(mesh, err_proportion=0.0001, err_norm="z", render_width
     return err < threshold
 
 
-def per_vertex_occlusion_accurate(mesh, chunk_size=20000):
+def per_vertex_occlusion_accurate(
+    mesh: TriMesh, chunk_size: int = 20000
+) -> NDArray[Any]:
     r"""Exact per-vertex visibility looking down the z axis (from -z towards +z).
 
     A vertex is visible if the first surface hit by a ray cast along +z from below
@@ -84,17 +104,24 @@ def per_vertex_occlusion_accurate(mesh, chunk_size=20000):
     return points[:, 2] - first_z < tol
 
 
-def extract_per_vertex_colour(mesh, image):
+def extract_per_vertex_colour(mesh: PointCloud, image: Image) -> NDArray[Any]:
     return image.sample(PointCloud(mesh.points[:, :2])).T
 
 
-def extract_per_vertex_colour_with_occlusion(mesh, image, render_width=3000):
+def extract_per_vertex_colour_with_occlusion(
+    mesh: ColouredTriMesh | TexturedTriMesh, image: Image, render_width: int = 3000
+) -> tuple[NDArray[Any], NDArray[Any]]:
     colours = extract_per_vertex_colour(mesh, image)
     mask = per_vertex_occlusion(mesh, render_width=render_width)
     return colours, mask
 
 
-def extract_per_vertex_features(mesh, image, feature_f, diagonal_range=None):
+def extract_per_vertex_features(
+    mesh: PointCloud,
+    image: Image,
+    feature_f: Callable[[Image], Image],
+    diagonal_range: float | None = None,
+) -> NDArray[Any]:
     image = image.copy()
     image.landmarks["mesh_2d"] = mesh.with_dims([0, 1])
     if diagonal_range is not None:

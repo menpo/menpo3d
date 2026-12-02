@@ -14,6 +14,10 @@ jobs:
       - uses: astral-sh/setup-uv@v5
       - run: uvx ruff check .
       - run: uvx ruff format --check .
+      - run: uv sync --group dev
+      # menpo's types are on master until 0.13 is released: check against them (--no-config: the uv override of this project would put the PyPI release back)
+      - run: uv pip install --no-config --reinstall --no-deps "menpo @ git+https://github.com/menpo/menpo@master"
+      - run: uv run --no-sync mypy
 
   test:
     needs: lint

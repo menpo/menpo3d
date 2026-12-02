@@ -37,7 +37,7 @@ Documentation = "https://menpo3d.readthedocs.io/en/stable/"
 override-dependencies = ["menpo>=0.13.0rc1"]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-mock>=3", "ruff", "opencv-python-headless", "scene-streamer[notebook,h264,fast-jpeg]>=0.1", "moderngl-window>=3.1", "glfw>=2.6"]
+dev = ["pytest>=8", "pytest-mock>=3", "ruff", "mypy", "scipy-stubs", "opencv-python-headless", "scene-streamer[notebook,h264,fast-jpeg]>=0.1", "moderngl-window>=3.1", "glfw>=2.6"]
 
 [tool.setuptools.packages.find]
 include = ["menpo3d*"]
@@ -60,3 +60,31 @@ extend-exclude = ["docs", "menpo3d/_version.py"]
 [tool.ruff.lint]
 select = ["E9", "F"]
 ignore = ["F401", "F403", "F405", "F841"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["menpo3d"]
+# the tests build odd arguments on purpose (a str for a number, a PointCloud for a mesh)
+exclude = ["_test\\.py$", "/test/"]
+# look inside functions that have no annotations too
+check_untyped_defs = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+# the library is fully annotated: a new function without annotations fails the check
+module = ["menpo3d", "menpo3d.*"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+
+[[tool.mypy.overrides]]
+# menpo ships its types from 0.13 (py.typed); until then mypy is pointed at its source
+module = ["menpo", "menpo.*"]
+follow_untyped_imports = true
+
+[[tool.mypy.overrides]]
+module = ["moderngl_window", "moderngl_window.*", "glfw", "glfw.*", "scene_streamer", "scene_streamer.*", "cv2", "cv2.*", "menpowidgets.*", "mayavi.*", "vtk.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["menpo3d._version"]
+ignore_errors = true

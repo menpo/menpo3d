@@ -1,5 +1,7 @@
 """The moderngl viewers behave like the Mayavi ones from menpo's point of view: same classes, same options."""
 
+from __future__ import annotations
+
 import os
 import subprocess
 import sys
@@ -15,7 +17,7 @@ from menpo3d.visualize import viewmoderngl as vm
 
 
 @pytest.fixture(scope="module", autouse=True)
-def gl():
+def gl() -> None:
     from menpo3d.visualize.viewer.worker import get_worker
 
     try:
@@ -33,7 +35,7 @@ def kinds(figure):
     return [i["kind"] for i in figure.scene.items]
 
 
-def test_the_viewers_are_moderngl_and_the_old_mayavi_switch_only_warns():
+def test_the_viewers_are_moderngl_and_the_old_mayavi_switch_only_warns() -> None:
     import menpo3d.visualize as viz
 
     assert (
@@ -55,7 +57,7 @@ def test_the_viewers_are_moderngl_and_the_old_mayavi_switch_only_warns():
     assert "removed in menpo3d 0.10" in out.stderr
 
 
-def test_figures_are_selected_like_mlab_figure(bunny):
+def test_figures_are_selected_like_mlab_figure(bunny) -> None:
     a = bunny.view(mesh_type="surface", new_figure=True).figure
     b = bunny.view(mesh_type="surface", new_figure=False).figure  # the current figure
     assert a is b and kinds(a) == ["mesh", "mesh"]
@@ -67,7 +69,7 @@ def test_figures_are_selected_like_mlab_figure(bunny):
         bunny.view(figure_id="x", new_figure=True)
 
 
-def test_clear_figure_empties_the_scene_and_the_viewer_can_draw_again(bunny):
+def test_clear_figure_empties_the_scene_and_the_viewer_can_draw_again(bunny) -> None:
     r = bunny.view(mesh_type="surface", new_figure=True)
     r.clear_figure()
     assert r.figure.scene.items == ()
@@ -75,7 +77,7 @@ def test_clear_figure_empties_the_scene_and_the_viewer_can_draw_again(bunny):
     assert kinds(r.figure) == ["mesh"]
 
 
-def test_every_viewer_type_adds_what_mayavi_would_draw(bunny):
+def test_every_viewer_type_adds_what_mayavi_would_draw(bunny) -> None:
     pts = bunny.points[::500]
     fig = PointCloud(pts).view(new_figure=True, render_numbering=True).figure
     assert kinds(fig) == ["markers", "labels"]
@@ -102,7 +104,7 @@ def test_every_viewer_type_adds_what_mayavi_would_draw(bunny):
     )
 
 
-def test_landmarks_draw_each_label_with_its_own_colour(bunny):
+def test_landmarks_draw_each_label_with_its_own_colour(bunny) -> None:
     pts = bunny.points[::900]
     n = len(pts)
     mask = np.zeros(n, bool)
@@ -119,7 +121,7 @@ def test_landmarks_draw_each_label_with_its_own_colour(bunny):
 
 def test_save_figure_writes_an_image_of_the_requested_size_and_respects_overwrite(
     bunny, tmp_path
-):
+) -> None:
     r = bunny.view(mesh_type="surface", colour="r", new_figure=True)
     path = tmp_path / "bunny.png"
     r.save_figure(str(path), size=(120, 90), overwrite=True)
@@ -136,7 +138,7 @@ def test_save_figure_writes_an_image_of_the_requested_size_and_respects_overwrit
     assert Image.open(tmp_path / "big.jpg").size == (100, 80)
 
 
-def test_numbering_is_drawn_into_the_saved_image(bunny, tmp_path):
+def test_numbering_is_drawn_into_the_saved_image(bunny, tmp_path) -> None:
     pts = bunny.points[::700]
     plain = PointCloud(pts).view(new_figure=True, marker_size=0.002)
     numbered = PointCloud(pts).view(
@@ -150,7 +152,7 @@ def test_numbering_is_drawn_into_the_saved_image(bunny, tmp_path):
     assert (np.abs(a.astype(int) - b.astype(int)).sum(2) > 100).sum() > 50
 
 
-def test_renderer_settings_describe_the_camera(bunny):
+def test_renderer_settings_describe_the_camera(bunny) -> None:
     r = bunny.view(mesh_type="surface", new_figure=True)
     r.figure.render()
     s = r.renderer_settings
@@ -165,7 +167,7 @@ def test_renderer_settings_describe_the_camera(bunny):
     )  # the target is straight ahead
 
 
-def test_a_pose_set_from_python_is_what_gets_drawn(bunny):
+def test_a_pose_set_from_python_is_what_gets_drawn(bunny) -> None:
     r = bunny.view(mesh_type="surface", new_figure=True)
     front = r.figure.render((100, 100))
     pose = r.figure.get_pose()
@@ -178,7 +180,9 @@ def test_a_pose_set_from_python_is_what_gets_drawn(bunny):
     )
 
 
-def test_a_saved_pose_survives_clearing_and_showing_a_differently_sized_mesh(bunny):
+def test_a_saved_pose_survives_clearing_and_showing_a_differently_sized_mesh(
+    bunny,
+) -> None:
     from menpo.shape import TriMesh
 
     big = TriMesh(bunny.points * 10 + 50, bunny.trilist)  # re-framed on its own
@@ -208,7 +212,7 @@ def test_a_saved_pose_survives_clearing_and_showing_a_differently_sized_mesh(bun
 
 def test_a_figure_shown_without_the_streaming_extras_falls_back_to_a_png(
     bunny, monkeypatch
-):
+) -> None:
     fig = bunny.view(mesh_type="surface", new_figure=True).figure
     monkeypatch.setitem(
         sys.modules, "scene_streamer.widget", None
@@ -218,7 +222,7 @@ def test_a_figure_shown_without_the_streaming_extras_falls_back_to_a_png(
     assert list(bundle) == ["image/png"]
 
 
-def test_show_and_the_widget_say_which_extra_to_install(bunny, monkeypatch):
+def test_show_and_the_widget_say_which_extra_to_install(bunny, monkeypatch) -> None:
     fig = bunny.view(mesh_type="surface", new_figure=True).figure
     monkeypatch.setitem(sys.modules, "scene_streamer", None)
     with pytest.raises(ImportError, match=r"menpo3d\[viz_notebook\]"):
@@ -230,12 +234,12 @@ def test_show_and_the_widget_say_which_extra_to_install(bunny, monkeypatch):
 
 
 # ---- scalar colours, colour bar, statistics text, the height-field surface
-def _bump(n=40):
+def _bump(n: int = 40):
     x, y = np.meshgrid(np.linspace(-2, 2, n), np.linspace(-2, 2, n), indexing="ij")
     return np.exp(-(x**2 + y**2))
 
 
-def test_scalars_to_colours_maps_the_range_and_greys_out_nan():
+def test_scalars_to_colours_maps_the_range_and_greys_out_nan() -> None:
     from menpo3d.visualize.viewer.colormap import scalars_to_colours
 
     rgb, lo, hi = scalars_to_colours([0.0, 0.5, 1.0, np.nan], "gray")
@@ -252,14 +256,14 @@ def test_scalars_to_colours_maps_the_range_and_greys_out_nan():
         scalars_to_colours([0, 1], "nope")
 
 
-def test_statistics_lines_ignore_nan():
+def test_statistics_lines_ignore_nan() -> None:
     from menpo3d.visualize.viewer.colormap import statistics_lines
 
     assert statistics_lines([1.0, 3.0, np.nan]) == ["mean 2", "std 1", "max 3"]
     assert statistics_lines([np.nan]) == []
 
 
-def test_the_surface_has_mayavis_auto_warp_and_drops_masked_cells():
+def test_the_surface_has_mayavis_auto_warp_and_drops_masked_cells() -> None:
     values = _bump(20)
     mask = np.ones_like(values, bool)
     mask[:10] = False
@@ -278,7 +282,7 @@ def test_the_surface_has_mayavis_auto_warp_and_drops_masked_cells():
     assert np.ptp(mesh["points"][:, 2]) == pytest.approx(2.0 * np.ptp(values), rel=1e-4)
 
 
-def test_a_colour_bar_and_statistics_are_in_every_render():
+def test_a_colour_bar_and_statistics_are_in_every_render() -> None:
     base = vm.ModernGLSurfaceViewer3d(None, True, _bump()).render()
     plain = base.figure.render((400, 300))
     barred = vm.ModernGLSurfaceViewer3d(None, True, _bump()).render(
@@ -298,7 +302,7 @@ def test_a_colour_bar_and_statistics_are_in_every_render():
 
 
 @pytest.mark.parametrize("position", ["right", "left", "top", "bottom"])
-def test_a_colour_bar_ramps_through_its_colormap(position):
+def test_a_colour_bar_ramps_through_its_colormap(position) -> None:
     r = vm.ModernGLSurfaceViewer3d(None, True, _bump()).render()
     r.figure.scene.clear()  # only the bar on a white background
     r.add_colorbar("gray", 0, 1, position=position, length=0.6, thickness=0.06)
@@ -313,7 +317,7 @@ def test_a_colour_bar_ramps_through_its_colormap(position):
     assert np.ptp(along) > 0.4 * 400  # it spans most of the requested length
 
 
-def test_a_bad_colour_bar_position_is_an_error():
+def test_a_bad_colour_bar_position_is_an_error() -> None:
     r = vm.ModernGLSurfaceViewer3d(None, True, _bump())
     with pytest.raises(ValueError, match="position"):
         r.add_colorbar("jet", 0, 1, position="middle")
@@ -324,14 +328,14 @@ def _colour(item):
     return tuple(float(c) for c in item["colour"])
 
 
-def test_a_colour_of_none_means_the_default_one():
+def test_a_colour_of_none_means_the_default_one() -> None:
     assert vm._parse_colour(None) == (1.0, 0.0, 0.0)  # red, as the viewers' own default
     assert vm._parse_colour(None, "k") == (0.0, 0.0, 0.0)
     assert vm._parse_colour("g") == (0.0, 0.5, 0.0)  # a colour that was chosen is kept
     assert vm._parse_colour((0.2, 0.4, 0.6)) == (0.2, 0.4, 0.6)
 
 
-def test_the_landmarks_of_a_mesh_draw_with_the_default_colour(bunny):
+def test_the_landmarks_of_a_mesh_draw_with_the_default_colour(bunny) -> None:
     # view_landmarks passes marker_colour=None and line_colour=None: this used to raise
     # ValueError: Invalid RGBA argument: None
     mesh = bunny.copy()
@@ -342,7 +346,7 @@ def test_the_landmarks_of_a_mesh_draw_with_the_default_colour(bunny):
     assert len(markers[0]["points"]) == 4
 
 
-def test_the_landmarks_of_a_mesh_still_take_a_colour_that_is_given(bunny):
+def test_the_landmarks_of_a_mesh_still_take_a_colour_that_is_given(bunny) -> None:
     mesh = bunny.copy()
     mesh.landmarks["tips"] = PointCloud(bunny.points[:4])
     fig = mesh.view_landmarks(group="tips", new_figure=True, marker_colour="g").figure
@@ -350,7 +354,7 @@ def test_the_landmarks_of_a_mesh_still_take_a_colour_that_is_given(bunny):
     assert _colour(markers) == (0.0, 0.5, 0.0)
 
 
-def test_a_point_cloud_with_landmarks_draws_with_the_default_colour(bunny):
+def test_a_point_cloud_with_landmarks_draws_with_the_default_colour(bunny) -> None:
     cloud = PointCloud(bunny.points[::300])
     cloud.landmarks["some"] = PointCloud(bunny.points[:3])
     fig = cloud.view_landmarks(group="some", new_figure=True).figure
@@ -360,7 +364,7 @@ def test_a_point_cloud_with_landmarks_draws_with_the_default_colour(bunny):
     assert _colour(landmarks) == (1.0, 0.0, 0.0)
 
 
-def test_numbers_and_normals_with_no_colour_chosen_use_black(bunny):
+def test_numbers_and_normals_with_no_colour_chosen_use_black(bunny) -> None:
     pts = bunny.points[::500]
     fig = (
         PointCloud(pts)
@@ -380,7 +384,7 @@ def test_numbers_and_normals_with_no_colour_chosen_use_black(bunny):
     assert _colour(vectors) == (0.0, 0.0, 0.0)
 
 
-def test_a_mesh_with_no_colour_chosen_is_red(bunny):
+def test_a_mesh_with_no_colour_chosen_is_red(bunny) -> None:
     fig = bunny.view(mesh_type="surface", new_figure=True, colour=None).figure
     (mesh,) = [i for i in fig.scene.items if i["kind"] == "mesh"]
     assert _colour(mesh) == (1.0, 0.0, 0.0)

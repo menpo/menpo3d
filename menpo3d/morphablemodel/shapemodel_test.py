@@ -1,3 +1,10 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from menpo3d.morphablemodel.shapemodel import ShapeModel
+
 import numpy as np
 import pytest
 from numpy.testing import assert_allclose, assert_array_equal
@@ -7,12 +14,12 @@ from menpo.shape import PointCloud
 from menpo3d.morphablemodel.shapemodel import ShapeModel
 
 
-def a_shape_model(seed=0):
+def a_shape_model(seed: int = 0) -> ShapeModel:
     rng = np.random.RandomState(seed)
     return ShapeModel(PCAModel([PointCloud(rng.rand(10, 3)) for _ in range(8)]))
 
 
-def test_project_onto_the_first_components():
+def test_project_onto_the_first_components() -> None:
     sm = a_shape_model()
     instance = PointCloud(np.random.RandomState(5).rand(10, 3))
     k = 3
@@ -29,7 +36,7 @@ def test_project_onto_the_first_components():
     assert_allclose(sm.project(instance, n_components=100), sm.project(instance))
 
 
-def test_project_with_n_components_leaves_the_model_as_it_was():
+def test_project_with_n_components_leaves_the_model_as_it_was() -> None:
     sm = a_shape_model()
     instance = PointCloud(np.random.RandomState(5).rand(10, 3))
     components, n_active = sm.model.components.copy(), sm.model.n_components
@@ -38,7 +45,9 @@ def test_project_with_n_components_leaves_the_model_as_it_was():
     assert_array_equal(sm.model.components, components)
 
 
-def test_project_with_a_bad_n_components_raises_and_leaves_the_model_as_it_was():
+def test_project_with_a_bad_n_components_raises_and_leaves_the_model_as_it_was() -> (
+    None
+):
     sm = a_shape_model()
     instance = PointCloud(np.random.RandomState(5).rand(10, 3))
     with pytest.raises(ValueError):

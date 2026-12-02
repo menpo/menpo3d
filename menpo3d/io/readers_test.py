@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import math
 
 import numpy as np
@@ -15,14 +17,14 @@ def _write(tmp_path, name, text):
     return path
 
 
-def test_obj_keeps_unused_vertices_and_the_vertex_order(tmp_path):
+def test_obj_keeps_unused_vertices_and_the_vertex_order(tmp_path) -> None:
     path = _write(tmp_path, "a.obj", "v 0 0 0\nv 1 0 0\nv 9 9 9\nv 0 1 0\nf 1 2 4\n")
     data = obj.read_obj(path)
     assert len(data.points) == 4 and not data.duplicated
     assert_array_equal(data.connectivity, [0, 1, 3])
 
 
-def test_obj_mismatched_texture_index_gives_one_point_per_corner(tmp_path):
+def test_obj_mismatched_texture_index_gives_one_point_per_corner(tmp_path) -> None:
     text = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/3 2/2 3/1\n"
     data = obj.read_obj(_write(tmp_path, "a.obj", text))
     assert data.duplicated and len(data.points) == 3
@@ -30,14 +32,14 @@ def test_obj_mismatched_texture_index_gives_one_point_per_corner(tmp_path):
     assert_array_equal(data.tcoords, [[0, 1], [1, 0], [0, 0]])
 
 
-def test_obj_relative_indices_and_comments(tmp_path):
+def test_obj_relative_indices_and_comments(tmp_path) -> None:
     text = "# a comment\nv 0 0 0\nv 1 0 0\nv 0 1 0 # trailing\nf -3 -2 -1\n"
     assert_array_equal(
         obj.read_obj(_write(tmp_path, "a.obj", text)).connectivity, [0, 1, 2]
     )
 
 
-def test_obj_face_with_two_vertices_is_an_error(tmp_path):
+def test_obj_face_with_two_vertices_is_an_error(tmp_path) -> None:
     with pytest.raises(ValueError):
         obj.read_obj(_write(tmp_path, "a.obj", "v 0 0 0\nv 1 0 0\nf 1 2\n"))
 
@@ -80,7 +82,7 @@ def test_polygons_with_five_sides_are_split_and_warn():
     assert tris.shape == (3, 3) and set(tris.ravel()) == set(range(5))
 
 
-def test_stl_merges_identical_vertices_in_order_of_first_appearance(tmp_path):
+def test_stl_merges_identical_vertices_in_order_of_first_appearance(tmp_path) -> None:
     text = """solid t
 facet normal 0 0 0
 outer loop
@@ -118,7 +120,7 @@ endsolid t
     assert trilist.tolist() == [[0, 1, 2], [1, 3, 2]]  # the collapsed facet is dropped
 
 
-def test_ply_vertex_positions_are_float32(tmp_path):
+def test_ply_vertex_positions_are_float32(tmp_path) -> None:
     text = """ply
 format ascii 1.0
 element vertex 3
@@ -137,7 +139,7 @@ end_header
     assert data.points.dtype == np.float32 and data.points[0, 0] == np.float32(0.1)
 
 
-def test_wrl_leading_dot_numbers_are_read_correctly(tmp_path):
+def test_wrl_leading_dot_numbers_are_read_correctly(tmp_path) -> None:
     # VTK reads ".5" as 0; we do not copy that bug
     text = (
         "#VRML V2.0 utf8\nShape { geometry IndexedFaceSet { coord Coordinate { point "
@@ -147,7 +149,7 @@ def test_wrl_leading_dot_numbers_are_read_correctly(tmp_path):
     assert data.points[0].tolist() == [0.5, 0, -0.25]
 
 
-def test_wrl_uses_the_first_indexed_face_set_and_ignores_transforms(tmp_path):
+def test_wrl_uses_the_first_indexed_face_set_and_ignores_transforms(tmp_path) -> None:
     text = """#VRML V2.0 utf8
 Transform { translation 10 10 10 children [
  Shape { geometry Box { size 1 1 1 } }
@@ -160,7 +162,7 @@ Transform { translation 10 10 10 children [
     assert data.points.tolist() == [[0, 0, 0], [1, 0, 0], [0, 1, 0]]
 
 
-def test_a_mesh_exported_to_ply_imports_back(tmp_path):
+def test_a_mesh_exported_to_ply_imports_back(tmp_path) -> None:
     mesh = m3io.import_builtin_asset.bunny_obj()
     m3io.export_mesh(mesh, tmp_path / "b.ply", overwrite=True)
     back = m3io.import_mesh(tmp_path / "b.ply")
@@ -326,7 +328,7 @@ def test_a_polygon_with_thousands_of_vertices_is_triangulated_completely():
 
 def test_obj_keywords_may_be_separated_by_tabs_and_lines_joined_with_a_backslash(
     tmp_path,
-):
+) -> None:
     expected = [0, 1, 2]
     for name, text in {
         "tabs": "v\t0\t0\t0\nv\t1\t0\t0\nv\t0\t1\t0\nf\t1\t2\t3\n",
@@ -338,7 +340,7 @@ def test_obj_keywords_may_be_separated_by_tabs_and_lines_joined_with_a_backslash
         assert len(data.points) == 3 and data.connectivity.tolist() == expected, name
 
 
-def test_obj_faces_may_have_empty_texture_and_normal_fields(tmp_path):
+def test_obj_faces_may_have_empty_texture_and_normal_fields(tmp_path) -> None:
     # VTK rejects "f 1// 2// 3//", this reader accepts it (listed in the PR as a deliberate difference)
     data = obj.read_obj(
         _write(
@@ -362,7 +364,7 @@ def _binary_stl(n_header, n_facets, extra=b"", cut=0):
 @pytest.mark.parametrize("header_count", [0, 1, 3, 10])
 def test_binary_stl_is_read_to_the_end_whatever_the_header_count_says(
     tmp_path, header_count
-):
+) -> None:
     path = tmp_path / "a.stl"
     path.write_bytes(_binary_stl(header_count, 3))
     points, trilist = stl.read_stl(path)
@@ -374,14 +376,14 @@ def test_binary_stl_is_read_to_the_end_whatever_the_header_count_says(
     [b"", b"x" * 40, _binary_stl(3, 3, extra=b"abc"), _binary_stl(3, 3, cut=20)],
     ids=["empty", "too short", "trailing bytes", "cut in a facet"],
 )
-def test_binary_stl_with_a_ragged_size_is_an_error(tmp_path, data):
+def test_binary_stl_with_a_ragged_size_is_an_error(tmp_path, data) -> None:
     path = tmp_path / "a.stl"
     path.write_bytes(data)
     with pytest.raises(ValueError):
         stl.read_stl(path)
 
 
-def test_binary_stl_without_facets_is_an_empty_mesh(tmp_path):
+def test_binary_stl_without_facets_is_an_empty_mesh(tmp_path) -> None:
     path = tmp_path / "a.stl"
     path.write_bytes(_binary_stl(0, 0))
     points, trilist = stl.read_stl(path)
@@ -395,7 +397,7 @@ _ASCII_STL = (
 
 
 @pytest.mark.parametrize("variant", ["plain", "tabs", "crlf"])
-def test_ascii_stl_reads_whatever_the_whitespace(tmp_path, variant):
+def test_ascii_stl_reads_whatever_the_whitespace(tmp_path, variant) -> None:
     text = {
         "plain": _ASCII_STL,
         "tabs": _ASCII_STL.replace(" ", "\t"),
@@ -424,14 +426,14 @@ def test_ascii_stl_reads_whatever_the_whitespace(tmp_path, variant):
         "after outer loop",
     ],
 )
-def test_truncated_ascii_stl_is_an_error_not_a_partial_mesh(tmp_path, cut):
+def test_truncated_ascii_stl_is_an_error_not_a_partial_mesh(tmp_path, cut) -> None:
     path = tmp_path / "a.stl"
     path.write_text(cut(_ASCII_STL))
     with pytest.raises(ValueError, match="truncated or malformed"):
         stl.read_stl(path)
 
 
-def test_a_binary_stl_whose_header_starts_with_solid_is_still_binary(tmp_path):
+def test_a_binary_stl_whose_header_starts_with_solid_is_still_binary(tmp_path) -> None:
     path = tmp_path / "a.stl"
     path.write_bytes(b"solid exported by something" + _binary_stl(3, 3)[27:])
     points, trilist = stl.read_stl(path)
@@ -443,7 +445,7 @@ _PLY_HEADER = "ply\nformat ascii 1.0\n{extra}element vertex 3\nproperty float x\
 
 def test_ply_header_ends_at_the_end_header_line_not_at_a_comment_that_mentions_it(
     tmp_path,
-):
+) -> None:
     text = (
         _PLY_HEADER.format(extra="comment the line end_header ends this header\n")
         + "0 0 0\n1 0 0\n0 1 0\n3 0 1 2\n"
@@ -454,7 +456,7 @@ def test_ply_header_ends_at_the_end_header_line_not_at_a_comment_that_mentions_i
 
 def test_ply_unknown_property_types_and_misplaced_properties_say_what_is_wrong(
     tmp_path,
-):
+) -> None:
     bad_type = _PLY_HEADER.format(extra="").replace(
         "property float z", "property float128 z"
     )
@@ -492,7 +494,7 @@ def _wedge_ply(positions, faces, tex):
 
 def test_per_face_texture_coordinates_duplicate_a_vertex_once_per_distinct_coordinate(
     tmp_path,
-):
+) -> None:
     # two triangles sharing the edge 1-2; vertex 1 and 2 get different coordinates in the second face
     positions = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]]
     faces = [[0, 1, 2], [1, 3, 2]]
@@ -511,7 +513,9 @@ def test_per_face_texture_coordinates_duplicate_a_vertex_once_per_distinct_coord
     assert data.points[[4, 5]].tolist() == [[1, 0, 0], [0, 1, 0]]
 
 
-def test_a_texture_coordinate_within_a_millionth_is_the_same_coordinate(tmp_path):
+def test_a_texture_coordinate_within_a_millionth_is_the_same_coordinate(
+    tmp_path,
+) -> None:
     positions = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]]
     faces = [[0, 1, 2], [1, 3, 2]]
     tex = [[(0, 0), (1, 0), (0, 1)], [(1 + 5e-7, 5e-7), (1, 1), (0, 1 - 5e-7)]]
@@ -519,7 +523,7 @@ def test_a_texture_coordinate_within_a_millionth_is_the_same_coordinate(tmp_path
     assert len(data.points) == 4  # nothing duplicated: 5e-7 is below the tolerance
 
 
-def test_texture_duplication_matches_the_original_quadratic_algorithm():
+def test_texture_duplication_matches_the_original_quadratic_algorithm() -> None:
     # the reference is the scan over all points with the same texture coordinate that this replaced
     rng = np.random.RandomState(0)
     for trial in range(60):
@@ -554,7 +558,7 @@ def test_texture_duplication_matches_the_original_quadratic_algorithm():
                 np.testing.assert_array_equal(g, w)
 
 
-def test_texture_duplication_is_not_quadratic():
+def test_texture_duplication_is_not_quadratic() -> None:
     # many vertices share one coordinate, as when the untextured faces all carry (0, 0): this took minutes before
     g = 90
     xs, ys = np.meshgrid(np.arange(g, dtype=np.float32), np.arange(g, dtype=np.float32))
@@ -588,7 +592,7 @@ def test_texture_duplication_is_not_quadratic():
 _WRL = "#VRML V2.0 utf8\nShape { geometry IndexedFaceSet {\n coord Coordinate { point [ 0 0 0, 1 0 0, 0 1 0, 1 1 0, 2 0 1 ] }\n texCoord TextureCoordinate { point [ 0 0, 1 0, 0 1, 1 1 ] }\n coordIndex [ %s ]\n%s} }\n"
 
 
-def _wrl(tmp_path, coord_index, tex_index=None, extra=""):
+def _wrl(tmp_path, coord_index, tex_index=None, extra: str = ""):
     tex = "" if tex_index is None else " texCoordIndex [ %s ]\n" % tex_index
     return _write(tmp_path, "a.wrl", _WRL % (coord_index, tex + extra))
 
@@ -624,7 +628,7 @@ def _wrl(tmp_path, coord_index, tex_index=None, extra=""):
 )
 def test_vrml_texture_faces_that_do_not_line_up_with_the_coordinate_faces(
     tmp_path, coord_index, tex_index, n_points, tcoords
-):
+) -> None:
     data = wrl.read_wrl(_wrl(tmp_path, coord_index, tex_index))
     assert len(data.points) == n_points and data.counts.tolist() == [3]
     assert data.tcoords.tolist() == tcoords
@@ -632,7 +636,7 @@ def test_vrml_texture_faces_that_do_not_line_up_with_the_coordinate_faces(
 
 def test_vrml_normals_and_texture_coordinates_without_a_texture_index_do_not_crash(
     tmp_path,
-):
+) -> None:
     extra = " normal Normal { vector [ 0 0 1, 0 1 0, 1 0 0, 1 1 1 ] }\n normalIndex [ 0 1 2 -1 ]\n"
     data = wrl.read_wrl(_wrl(tmp_path, "0 1 2 -1", None, extra))
     assert (

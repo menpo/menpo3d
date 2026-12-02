@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import numpy as np
 import pytest
 
@@ -27,7 +29,9 @@ def test_items_are_added_and_cleared_and_listeners_hear_about_it():
     assert scene.items == () and heard == [1, 2, 3, 4, 5, 6]
 
 
-def test_the_item_list_is_replaced_not_edited_so_a_render_thread_can_keep_reading_it():
+def test_the_item_list_is_replaced_not_edited_so_a_render_thread_can_keep_reading_it() -> (
+    None
+):
     scene = Scene()
     scene.add_mesh(PTS, TRI)
     before = scene.items
@@ -35,7 +39,7 @@ def test_the_item_list_is_replaced_not_edited_so_a_render_thread_can_keep_readin
     assert len(before) == 1 and len(scene.items) == 2
 
 
-def test_wrong_shapes_are_rejected():
+def test_wrong_shapes_are_rejected() -> None:
     with pytest.raises(ValueError, match="n, 3"):
         Scene().add_mesh(np.zeros((4, 2)), TRI)
 
@@ -47,13 +51,13 @@ def test_step_keeps_every_nth_marker_and_arrow():
     assert len(scene.items[0]["points"]) == 4 and len(scene.items[1]["points"]) == 2
 
 
-def test_colours_accept_names_and_triples():
+def test_colours_accept_names_and_triples() -> None:
     scene = Scene()
     assert scene.add_markers(PTS, 1, colour="r")["colour"] == (1.0, 0.0, 0.0)
     assert scene.add_markers(PTS, 1, colour=(0, 0, 1))["colour"] == (0.0, 0.0, 1.0)
 
 
-def test_bounds_cover_every_item():
+def test_bounds_cover_every_item() -> None:
     scene = Scene()
     assert scene.bounds() is None
     scene.add_mesh(PTS, TRI)
@@ -62,7 +66,7 @@ def test_bounds_cover_every_item():
     assert lo.tolist() == [0, 0, 0] and hi.tolist() == [6, 6, 5]
 
 
-def test_the_first_content_frames_the_camera():
+def test_the_first_content_frames_the_camera() -> None:
     scene = Scene()
     scene.add_mesh(PTS * 100, TRI)
     scene.ensure_camera()
@@ -71,7 +75,9 @@ def test_the_first_content_frames_the_camera():
     )
 
 
-def test_after_a_clear_similar_content_keeps_the_users_view_but_other_content_reframes():
+def test_after_a_clear_similar_content_keeps_the_users_view_but_other_content_reframes() -> (
+    None
+):
     scene = Scene()
     scene.add_mesh(PTS, TRI)
     scene.ensure_camera()
@@ -87,7 +93,7 @@ def test_after_a_clear_similar_content_keeps_the_users_view_but_other_content_re
     assert scene.camera.distance != 7.0 and scene.camera.azimuth == 1.0
 
 
-def test_labels_carry_text_position_colour_and_a_default_size():
+def test_labels_carry_text_position_colour_and_a_default_size() -> None:
     scene = Scene()
     scene.add_mesh(PTS, TRI)
     scene.ensure_camera()
@@ -100,7 +106,7 @@ def test_labels_carry_text_position_colour_and_a_default_size():
     )
 
 
-def test_a_camera_pose_round_trips_and_the_fit_box_is_inside_the_view():
+def test_a_camera_pose_round_trips_and_the_fit_box_is_inside_the_view() -> None:
     cam = OrbitCamera()
     lo, hi = np.array([-3.0, 0, 10]), np.array([5.0, 2, 14])
     cam.fit(lo, hi)
@@ -122,7 +128,7 @@ def test_a_camera_pose_round_trips_and_the_fit_box_is_inside_the_view():
     assert (np.abs(ndc) <= 1.0001).all()
 
 
-def test_pan_moves_the_target_in_the_view_plane():
+def test_pan_moves_the_target_in_the_view_plane() -> None:
     cam = OrbitCamera(azimuth=0.7, elevation=0.3, distance=4)
     view_before = cam.view_matrix()
     cam.pan(100, 0, 500)
@@ -133,7 +139,7 @@ def test_pan_moves_the_target_in_the_view_plane():
     )  # no movement towards or away from the camera
 
 
-def test_orbit_clamps_elevation_and_zoom_is_bounded():
+def test_orbit_clamps_elevation_and_zoom_is_bounded() -> None:
     cam = OrbitCamera()
     cam.orbit(0, 1e6)
     assert cam.elevation <= 1.5

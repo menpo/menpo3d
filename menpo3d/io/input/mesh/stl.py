@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
 r"""A VTK-free STL reader that reproduces ``vtkSTLReader``.
 
 STL stores three vertices per triangle. ``vtkSTLReader`` merges identical vertices
@@ -7,12 +11,16 @@ collapse as a result, which is what existing datasets are built against.
 
 import numpy as np
 
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
+    from pathlib import Path
+
 _BINARY_FACET = np.dtype(
     [("normal", "<f4", 3), ("vertices", "<f4", (3, 3)), ("attributes", "<u2")]
 )
 
 
-def _read_ascii(text):
+def _read_ascii(text: str) -> NDArray[Any]:
     r"""The vertices of an ASCII STL. Like VTK, which reads nothing from an incomplete file, every facet
     must be complete and the solid must end with ``endsolid``."""
     vertices = []
@@ -39,7 +47,7 @@ def _read_ascii(text):
     return np.array(vertices, dtype=np.float64).reshape(-1, 3).astype(np.float32)
 
 
-def _binary_facet_count(raw):
+def _binary_facet_count(raw: bytes) -> int:
     r"""The number of facets, from the size of the file: the count in the header is ignored (many writers
     leave it 0 or wrong) and the size must be exactly the header plus whole facets, as for VTK."""
     if len(raw) < 84:
@@ -52,13 +60,13 @@ def _binary_facet_count(raw):
     return n_facets
 
 
-def _read_binary(raw):
+def _read_binary(raw: bytes) -> NDArray[Any]:
     n_facets = _binary_facet_count(raw)
     facets = np.frombuffer(raw, dtype=_BINARY_FACET, count=n_facets, offset=84)
     return facets["vertices"].reshape(-1, 3)
 
 
-def merge_points(vertices):
+def merge_points(vertices: NDArray[Any]) -> tuple[NDArray[Any], NDArray[Any]]:
     r"""Merge identical points, in order of first appearance.
 
     Parameters
@@ -86,7 +94,7 @@ def merge_points(vertices):
     return vertices[np.sort(first_seen)], indices
 
 
-def read_stl(path):
+def read_stl(path: Path | str) -> tuple[NDArray[Any], NDArray[Any]]:
     r"""Read an STL file (ASCII or binary) into merged points and triangles.
 
     Returns

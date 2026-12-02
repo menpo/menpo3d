@@ -1,7 +1,17 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING, cast
+
 import numpy as np
 from menpo.transform import Homogeneous, Rotation, Translation
 from menpo3d.camera import pinhole_intrinsic_matrix
 from menpo3d.rasterize.transform import flip_xy_yx
+
+if TYPE_CHECKING:
+    from menpo.image.base import Image
+    from menpo.shape.pointcloud import PointCloud
+    from menpo.shape.mesh.coloured import ColouredTriMesh
+    from numpy.typing import NDArray
 
 # Note this is copied from OpenCV to avoid importing OpenCV at the module level
 SOLVEPNP_ITERATIVE = 0
@@ -10,15 +20,15 @@ _drop_h = Homogeneous(np.eye(4)[:3])
 
 
 def solve_pnp(
-    points_2d,
-    points_3d,
-    intrinsic_matrix,
-    distortion_coefficients=None,
-    pnp_method=SOLVEPNP_ITERATIVE,
-    n_iterations=100,
-    reprojection_error=8.0,
-    initial_transform=None,
-):
+    points_2d: PointCloud,
+    points_3d: PointCloud,
+    intrinsic_matrix: Homogeneous,
+    distortion_coefficients: NDArray[Any] | None = None,
+    pnp_method: int = SOLVEPNP_ITERATIVE,
+    n_iterations: int = 100,
+    reprojection_error: float = 8.0,
+    initial_transform: Homogeneous | None = None,
+) -> tuple[Homogeneous, Homogeneous]:
     """
     Use OpenCV to solve the Perspective-N-Point problem (PnP). Uses Ransac PnP as this
     typically provides better results. The image and mesh must both have the same
@@ -100,22 +110,27 @@ def solve_pnp(
     rotation = Rotation(cv2.Rodrigues(r_vec)[0])
     translation = Translation(t_vec.ravel())
 
-    model_view_t = rotation.compose_before(translation)
-    proj_t = intrinsic_matrix.compose_before(flip_xy_yx()).compose_before(_drop_h)
+    # composing homogeneous transforms gives a Homogeneous (menpo types
+    # compose_before as returning any ComposableTransform)
+    model_view_t = cast("Homogeneous", rotation.compose_before(translation))
+    proj_t = cast(
+        "Homogeneous",
+        intrinsic_matrix.compose_before(flip_xy_yx()).compose_before(_drop_h),
+    )
     return model_view_t, proj_t
 
 
 def solve_pnp_landmarks(
-    image,
-    mesh,
-    group=None,
-    intrinsic_matrix=None,
-    distortion_coefficients=None,
-    pnp_method=SOLVEPNP_ITERATIVE,
-    n_iterations=100,
-    reprojection_error=8.0,
-    initial_transform=None,
-):
+    image: Image,
+    mesh: ColouredTriMesh,
+    group: str | None = None,
+    intrinsic_matrix: Homogeneous | None = None,
+    distortion_coefficients: NDArray[Any] | None = None,
+    pnp_method: int = SOLVEPNP_ITERATIVE,
+    n_iterations: int = 100,
+    reprojection_error: float = 8.0,
+    initial_transform: Homogeneous | None = None,
+) -> tuple[Homogeneous, Homogeneous]:
     """
     Use OpenCV to solve the Perspective-N-Point problem (PnP). Uses Ransac PnP as this
     typically provides better results. The image and mesh must both have the same

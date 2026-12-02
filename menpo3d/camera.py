@@ -1,29 +1,40 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from menpo.shape.pointcloud import PointCloud
+    from menpo.transform.base import ComposableTransform
+    from numpy.typing import NDArray
+    from typing_extensions import Self
+
 import numpy as np
 from menpo.base import Vectorizable
 from menpo.transform import Homogeneous, Rotation, Transform, Translation
 
 
 class OrthographicProjection(Transform, Vectorizable):
-    def __init__(self, focal_length, image_shape):
+    def __init__(self, focal_length: float, image_shape: Sequence[Any]) -> None:
         self.focal_length = focal_length
         self.height = image_shape[0]
         self.width = image_shape[1]
 
     @property
-    def n_dims(self):
+    def n_dims(self) -> int:
         return 3
 
     @property
-    def n_parameters(self):
+    def n_parameters(self) -> int:
         return 1
 
-    def as_vector(self):
+    def as_vector(self, **kwargs: Any) -> NDArray[Any]:
         return np.array([self.focal_length])
 
-    def _from_vector_inplace(self, vector):
+    def _from_vector_inplace(self, vector: NDArray[Any]) -> None:
         self.focal_length = vector[0]
 
-    def _apply(self, x, **kwargs):
+    def _apply(self, x: NDArray[Any], **kwargs: Any) -> NDArray[Any]:
         f = self.focal_length
         c_x = self.width / 2
         c_y = self.height / 2
@@ -37,7 +48,7 @@ class OrthographicProjection(Transform, Vectorizable):
 
 
 class PerspectiveProjection(OrthographicProjection):
-    def _apply(self, x, **kwargs):
+    def _apply(self, x: NDArray[Any], **kwargs: Any) -> NDArray[Any]:
         f = self.focal_length
         c_x = self.width / 2
         c_y = self.height / 2
@@ -52,15 +63,16 @@ class PerspectiveProjection(OrthographicProjection):
     @classmethod
     def init_from_2d_projected_shape(
         cls,
-        points_3d,
-        points_image,
-        image_shape,
-        focal_length=None,
-        distortion_coeffs=None,
-    ):
+        points_3d: PointCloud,
+        points_image: PointCloud,
+        image_shape: Sequence[Any],
+        focal_length: float | None = None,
+        distortion_coeffs: NDArray[Any] | None = None,
+    ) -> OrthographicCamera:
         from menpo3d.correspond import solve_pnp  # Avoid circular import
 
         if focal_length is None:
+            # same default as pinhole_intrinsic_matrix
             focal_length = max(image_shape[0], image_shape[1])
         model_view_t, _ = solve_pnp(
             points_image,
@@ -78,17 +90,24 @@ class PerspectiveProjection(OrthographicProjection):
 
 
 class OrthographicCamera(Vectorizable):
-    def __init__(self, rotation, translation, projection):
+    def __init__(
+        self,
+        rotation: Rotation,
+        translation: Translation,
+        projection: OrthographicProjection,
+    ) -> None:
         self.rotation_transform = rotation
         self.translation_transform = translation
         self.projection_transform = projection
 
     @property
-    def focal_length(self):
+    def focal_length(self) -> float:
         return self.projection_transform.focal_length
 
     @classmethod
-    def init_from_image_shape_and_vector(cls, image_shape, vector):
+    def init_from_image_shape_and_vector(
+        cls, image_shape: Sequence[Any], vector: NDArray[Any]
+    ) -> Self:
         r = Rotation.init_identity(n_dims=3)
         t = Translation.init_identity(n_dims=3)
         p = OrthographicProjection(focal_length=1, image_shape=image_shape)
@@ -97,28 +116,28 @@ class OrthographicCamera(Vectorizable):
     @classmethod
     def init_from_2d_projected_shape(
         cls,
-        points_3d,
-        points_image,
-        image_shape,
-        focal_length=None,
-        distortion_coeffs=None,
-    ):
+        points_3d: PointCloud,
+        points_image: PointCloud,
+        image_shape: Sequence[Any],
+        focal_length: float | None = None,
+        distortion_coeffs: NDArray[Any] | None = None,
+    ) -> OrthographicCamera:
         raise NotImplementedError(
             "Orthographic camera pose estimation not implemented."
         )
 
-    def apply(self, instance, **kwargs):
+    def apply(self, instance: Any, **kwargs: Any) -> Any:
         return self.camera_transform.apply(instance)
 
     @property
-    def n_parameters(self):
+    def n_parameters(self) -> int:
         return (
             self.projection_transform.n_parameters
             + self.rotation_transform.n_parameters
             + self.translation_transform.n_parameters
         )
 
-    def as_vector(self):
+    def as_vector(self, **kwargs: Any) -> NDArray[Any]:
         # focal_length, q_w, q_x, q_y, q_z, t_x, t_y, t_z
         params = np.zeros(self.n_parameters)
 
@@ -132,23 +151,25 @@ class OrthographicCamera(Vectorizable):
         params[5:] = self.translation_transform.as_vector()
         return params
 
-    def _from_vector_inplace(self, vector):
+    def _from_vector_inplace(self, vector: NDArray[Any]) -> None:
         self.projection_transform._from_vector_inplace(vector[:1])
         self.rotation_transform._from_vector_inplace(vector[1:5])
         self.translation_transform._from_vector_inplace(vector[5:])
 
     @property
-    def view_transform(self):
+    def view_transform(self) -> ComposableTransform:
         return self.rotation_transform.compose_before(self.translation_transform)
 
     @property
-    def camera_transform(self):
+    def camera_transform(self) -> ComposableTransform:
         return self.view_transform.compose_before(self.projection_transform)
 
 
 class PerspectiveCamera(OrthographicCamera):
     @classmethod
-    def init_from_image_shape_and_vector(cls, image_shape, vector):
+    def init_from_image_shape_and_vector(
+        cls, image_shape: Sequence[Any], vector: NDArray[Any]
+    ) -> Self:
         r = Rotation.init_identity(n_dims=3)
         t = Translation.init_identity(n_dims=3)
         p = PerspectiveProjection(focal_length=1, image_shape=image_shape)
@@ -157,15 +178,16 @@ class PerspectiveCamera(OrthographicCamera):
     @classmethod
     def init_from_2d_projected_shape(
         cls,
-        points_3d,
-        points_image,
-        image_shape,
-        focal_length=None,
-        distortion_coeffs=None,
-    ):
+        points_3d: PointCloud,
+        points_image: PointCloud,
+        image_shape: Sequence[Any],
+        focal_length: float | None = None,
+        distortion_coeffs: NDArray[Any] | None = None,
+    ) -> PerspectiveCamera:
         from menpo3d.correspond import solve_pnp  # Avoid circular import
 
         if focal_length is None:
+            # same default as pinhole_intrinsic_matrix
             focal_length = max(image_shape[0], image_shape[1])
         model_view_t, _ = solve_pnp(
             points_image,
@@ -182,7 +204,9 @@ class PerspectiveCamera(OrthographicCamera):
         )
 
 
-def pinhole_intrinsic_matrix(image_height, image_width, focal_length=None):
+def pinhole_intrinsic_matrix(
+    image_height: int, image_width: int, focal_length: float | None = None
+) -> Homogeneous:
     r"""
     Create a basic "pinhole" type camera intrinsic matrix. Focal length is in pixels
     and principal point is in the image center. Note this follows OpenCV image

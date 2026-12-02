@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import numpy as np
 from numpy.testing import assert_allclose
 
@@ -5,7 +7,7 @@ import menpo3d.io as m3io
 from menpo3d.unwrap import optimal_cylindrical_unwrap
 
 
-def test_cylindrical_unwrap_keeps_the_height():
+def test_cylindrical_unwrap_keeps_the_height() -> None:
     bunny = m3io.import_builtin_asset.bunny_obj()
     unwrap = optimal_cylindrical_unwrap(bunny)
     unwrapped = unwrap.apply(bunny)

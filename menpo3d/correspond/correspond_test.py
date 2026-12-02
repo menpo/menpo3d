@@ -1,10 +1,12 @@
+from __future__ import annotations
+
 import menpo.io as mio
 import menpo3d.io as m3dio
 import numpy as np
 from menpo3d.correspond import solve_pnp_landmarks
 
 
-def test_solvepnp():
+def test_solvepnp() -> None:
     template = m3dio.import_builtin_asset.template_ply()
     image = mio.import_builtin_asset.lenna_png()
 

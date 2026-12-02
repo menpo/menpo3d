@@ -1,3 +1,11 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from menpo.shape.mesh.base import TriMesh
+    from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -6,7 +14,7 @@ from menpo.transform import Translation
 from menpo3d.correspond import non_rigid_icp
 
 
-def test_non_rigid_icp_moves_a_mesh_onto_a_translated_copy():
+def test_non_rigid_icp_moves_a_mesh_onto_a_translated_copy() -> None:
     # np.in1d, used to mask the landmarks and edges, is deprecated by NumPy 2
     source = m3io.import_builtin_asset.bunny_obj()
     target = Translation([0.01, 0.0, 0.0]).apply(source)
@@ -26,7 +34,7 @@ from menpo3d.correspond import nicp
 
 def test_stdout_redirected_swallows_low_level_writes_and_never_closes_sys_stdout(
     capfd,
-):
+) -> None:
     stdout = sys.stdout
     with nicp.stdout_redirected():
         os.write(1, b"from C\n")  # what a C library does
@@ -38,7 +46,7 @@ def test_stdout_redirected_swallows_low_level_writes_and_never_closes_sys_stdout
     assert "after, low level" in out
 
 
-def test_stdout_redirected_restores_stdout_when_the_block_raises(capfd):
+def test_stdout_redirected_restores_stdout_when_the_block_raises(capfd) -> None:
     with pytest.raises(RuntimeError):
         with nicp.stdout_redirected():
             raise RuntimeError("boom")
@@ -46,7 +54,7 @@ def test_stdout_redirected_restores_stdout_when_the_block_raises(capfd):
     assert "still works" in capfd.readouterr().out
 
 
-def test_stdout_redirected_sends_the_output_to_a_file(tmp_path):
+def test_stdout_redirected_sends_the_output_to_a_file(tmp_path: Path) -> None:
     target = tmp_path / "out.txt"
     with nicp.stdout_redirected(to=str(target)):
         os.write(1, b"into the file\n")
@@ -54,7 +62,7 @@ def test_stdout_redirected_sends_the_output_to_a_file(tmp_path):
 
 
 # ---- spsolve: the damping factor
-def _rank_deficient_problem():
+def _rank_deficient_problem() -> tuple[Any, ...]:
     # the second column is the first one: X^T X is singular
     rs = np.random.RandomState(0)
     col = rs.randn(20)
@@ -64,11 +72,13 @@ def _rank_deficient_problem():
 
 
 @pytest.fixture
-def no_cholmod(monkeypatch):
+def no_cholmod(monkeypatch) -> None:
     monkeypatch.setattr(nicp, "_cholesky_AAt", None)
 
 
-def test_spsolve_with_damping_solves_the_regularised_normal_equations(no_cholmod):
+def test_spsolve_with_damping_solves_the_regularised_normal_equations(
+    no_cholmod,
+) -> None:
     X, b = _rank_deficient_problem()
     with pytest.warns(UserWarning, match="suitesparse"):
         x = nicp.spsolve(X, b, damping=1e-3)
@@ -79,7 +89,7 @@ def test_spsolve_with_damping_solves_the_regularised_normal_equations(no_cholmod
     np.testing.assert_allclose(x, expected, rtol=1e-6, atol=1e-8)
 
 
-def test_spsolve_without_damping_is_the_plain_normal_equations(no_cholmod):
+def test_spsolve_without_damping_is_the_plain_normal_equations(no_cholmod) -> None:
     rs = np.random.RandomState(1)
     X, b = sp.csr_matrix(rs.randn(30, 4)), sp.csr_matrix(rs.randn(30, 2))
     with pytest.warns(UserWarning, match="suitesparse"):
@@ -141,7 +151,7 @@ def test_non_rigid_icp_passes_the_damping_to_every_solve(monkeypatch, no_cholmod
     assert len(seen) >= 2 and set(seen) == {0.0}
 
 
-def test_stdout_redirected_in_a_fresh_process_swallows_python_prints_too():
+def test_stdout_redirected_in_a_fresh_process_swallows_python_prints_too() -> None:
     import subprocess
 
     code = (
@@ -159,7 +169,7 @@ def test_stdout_redirected_in_a_fresh_process_swallows_python_prints_too():
     assert result.stdout == "shown\n"
 
 
-def test_flushing_the_c_library_never_raises(monkeypatch):
+def test_flushing_the_c_library_never_raises(monkeypatch) -> None:
     # whatever the platform, a C library that can not be found or loaded is
     # nothing to flush, not an error (CDLL(None) is a TypeError on Windows)
     import ctypes
@@ -176,7 +186,7 @@ def test_flushing_the_c_library_never_raises(monkeypatch):
 
 
 # ---- the edge mask: which nearest triangles of the *target* are on its boundary
-def _grid(n, z=0.0):
+def _grid(n, z: float = 0.0):
     # a flat n x n grid with its centre at the origin and a bounding box
     # diagonal of 1, so NICP's own normalisation (centre, scale to a diagonal of
     # 1) changes nothing and the points it sees are these ones
@@ -188,7 +198,7 @@ def _grid(n, z=0.0):
     return TriMesh(np.column_stack([xy, np.full(len(xy), z)]), mesh.trilist, copy=False)
 
 
-def test_the_edge_mask_is_about_the_boundary_triangles_of_the_target():
+def test_the_edge_mask_is_about_the_boundary_triangles_of_the_target() -> None:
     from menpo3d.closest_point import ClosestPointLocator
 
     # a 7 x 7 source over a 5 x 5 target: different triangulations, so a mask

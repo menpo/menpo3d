@@ -1,5 +1,7 @@
 """menpo3d's scene, camera and renderer driven through scene-streamer's hub, the way a browser drives it."""
 
+from __future__ import annotations
+
 import asyncio
 import json
 from io import BytesIO
@@ -41,7 +43,7 @@ def scene(hub):
     return s
 
 
-def test_the_scene_the_camera_and_the_renderer_satisfy_the_protocols(scene):
+def test_the_scene_the_camera_and_the_renderer_satisfy_the_protocols(scene) -> None:
     from menpo3d.visualize.viewer.gl import GLRenderer
 
     assert isinstance(scene, protocols.Scene)

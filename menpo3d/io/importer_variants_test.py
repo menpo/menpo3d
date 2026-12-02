@@ -8,6 +8,15 @@ importers (``importer_fingerprints.json``). VTK is no longer used or needed: the
 fingerprints are the frozen record of what those importers produced.
 """
 
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from numpy.typing import NDArray
+    from pathlib import Path
+
 import hashlib
 import json
 import struct
@@ -22,18 +31,20 @@ import menpo3d.io as m3io
 FINGERPRINTS = Path(__file__).with_name("importer_fingerprints.json")
 
 
-def _bunny():
+def _bunny() -> tuple[Any, ...]:
     mesh = m3io.import_builtin_asset.bunny_obj()
     return mesh.points.astype(np.float64), mesh.trilist.astype(np.int64)
 
 
-def _sha(array, dtype):
+def _sha(array: NDArray[Any], dtype) -> str:
     return hashlib.sha256(
         np.ascontiguousarray(array, dtype=dtype).tobytes()
     ).hexdigest()[:16]
 
 
-def fingerprint(points, trilist, tcoords=None):
+def fingerprint(
+    points: NDArray[Any], trilist: NDArray[Any], tcoords: NDArray[Any] | None = None
+) -> dict[str, Any]:
     out = {
         "n_points": int(len(points)),
         "n_tris": int(len(trilist)),
@@ -46,7 +57,7 @@ def fingerprint(points, trilist, tcoords=None):
 
 
 # --------------------------------------------------------------------------- the variants
-def _polygons(trilist, kinds):
+def _polygons(trilist: NDArray[Any], kinds: Sequence[Any]) -> list[Any]:
     r"""Turn a triangulation into polygons: ``kinds`` cycles through 3, 4, 5, 6 sided faces."""
     n_points_extra = trilist.max()
     faces, i, k = [], 0, 0
@@ -66,7 +77,9 @@ def _polygons(trilist, kinds):
     return faces
 
 
-def _write_obj(path, points, faces, tcoords=None, tindex=None, negative=False):
+def _write_obj(
+    path, points, faces, tcoords=None, tindex=None, negative: bool = False
+) -> None:
     lines = ["v %.9g %.9g %.9g" % tuple(p) for p in points]
     if tcoords is not None:
         lines += ["vt %.9g %.9g" % tuple(t) for t in tcoords]
@@ -124,7 +137,9 @@ def _write_ply(path, points, faces, kind, colours=None):
     Path(path).write_bytes(head + body)
 
 
-def _write_stl(path, points, trilist, binary):
+def _write_stl(
+    path: Path, points: NDArray[Any], trilist: NDArray[Any], binary: bool
+) -> None:
     tri = points[trilist].astype(np.float32)
     if binary:
         out = b"\0" * 80 + struct.pack("<I", len(tri))
@@ -163,7 +178,7 @@ def _write_wrl(path, points, faces, tcoords=None, tindex=None):
     Path(path).write_text("\n".join(text) + "\n")
 
 
-def variants(directory):
+def variants(directory: Path | str) -> dict[str, Any]:
     r"""Write the variants of the bunny into ``directory``; returns ``{name: path}``."""
     points, trilist = _bunny()
     rng = np.random.RandomState(0)
@@ -251,23 +266,23 @@ _NAMES = sorted(json.loads(FINGERPRINTS.read_text())) if FINGERPRINTS.exists() e
 
 
 @pytest.fixture(scope="module")
-def written(tmp_path_factory):
+def written(tmp_path_factory) -> dict[str, Any]:
     return variants(tmp_path_factory.mktemp("variants"))
 
 
 @pytest.mark.parametrize("name", _NAMES)
-def test_topology_matches_the_vtk_importers(written, name):
+def test_topology_matches_the_vtk_importers(written: dict[str, Any], name: str) -> None:
     expected = json.loads(FINGERPRINTS.read_text())[name]
     points, trilist, tcoords = read_new(written[name])
     got = fingerprint(points, trilist, tcoords if "tcoords" in expected else None)
     assert got == expected
 
 
-def test_fingerprints_cover_every_variant(written):
+def test_fingerprints_cover_every_variant(written: dict[str, Any]) -> None:
     assert sorted(written) == _NAMES
 
 
-def test_texture_coordinate_mismatch_duplicates_the_points():
+def test_texture_coordinate_mismatch_duplicates_the_points() -> None:
     # the point of the exercise: a mismatch gives one point per face corner, not a merged mesh
     import tempfile
 
@@ -279,7 +294,7 @@ def test_texture_coordinate_mismatch_duplicates_the_points():
     assert np.array_equal(trilist, np.arange(3 * len(trilist)).reshape(-1, 3))
 
 
-def test_retriangulating_warns(written):
+def test_retriangulating_warns(written: dict[str, Any]) -> None:
     with pytest.warns(UserWarning, match="Non-triangular"):
         m3io.import_mesh(written["quads.obj"])
 
@@ -288,7 +303,9 @@ def test_retriangulating_warns(written):
 # ``read_new`` calls the readers directly; these go through ``import_mesh`` so that the glue is pinned too:
 # the mesh class, the float64 points, colours scaled to 0..1 and texture coordinates only with a texture.
 @pytest.mark.parametrize("name", _NAMES)
-def test_import_mesh_gives_the_recorded_topology(written, name):
+def test_import_mesh_gives_the_recorded_topology(
+    written: dict[str, Any], name: str
+) -> None:
     expected = json.loads(FINGERPRINTS.read_text())[name]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -309,7 +326,7 @@ def test_import_mesh_gives_the_recorded_topology(written, name):
 )
 def test_a_texture_next_to_the_mesh_gives_a_textured_mesh_with_the_recorded_tcoords(
     written, name, tmp_path
-):
+) -> None:
     import shutil
 
     from PIL import Image
@@ -326,12 +343,14 @@ def test_a_texture_next_to_the_mesh_gives_a_textured_mesh_with_the_recorded_tcoo
     assert got == expected
 
 
-def test_without_a_texture_the_texture_coordinates_are_dropped(written):
+def test_without_a_texture_the_texture_coordinates_are_dropped(
+    written: dict[str, Any],
+) -> None:
     mesh = m3io.import_mesh(written["tri_vt_matching.obj"])
     assert type(mesh).__name__ == "TriMesh" and not hasattr(mesh, "tcoords")
 
 
-def test_ply_vertex_colours_are_scaled_to_zero_one(tmp_path):
+def test_ply_vertex_colours_are_scaled_to_zero_one(tmp_path) -> None:
     points, trilist = _bunny()
     colours = np.random.RandomState(1).randint(0, 256, (len(points), 3))
     for kind in ("ascii", "le", "be"):

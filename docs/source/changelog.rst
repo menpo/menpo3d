@@ -53,6 +53,12 @@ means the viewer's own default: red for markers, lines and meshes, black for the
 and the normals. A colour that is given is used as before. The same code was in 0.10.0's
 predecessors (the Mayavi viewers), so older versions are probably affected too.
 
+**Type annotations** (`#104`_). Every function of menpo3d is annotated (97% of the parameters and 98% of the
+return types; the rest are ``*args`` and ``**kwargs`` that pass through, and the moderngl objects that have no
+usable types) and ``mypy`` (``disallow_untyped_defs``) runs in CI against the types of menpo 0.13. The flags that
+change what a function returns are overloaded (``non_rigid_icp``, ``active_non_rigid_icp``, ``import_meshes``,
+``import_landmark_files``, ``merge_duplicate_points``).
+
 **Bugs fixed** (`#105`_). ``check_multi_scale_param`` raised an ``AttributeError`` (``collections.Iterable``
 is gone since Python 3.10) instead of its ``ValueError``; the ``.pts3`` importer was the docstring of ``pts_importer``
 (a ``str``), not an importer; ``mjson_importer`` had ``texture_resolver=True`` as its default (a ``TypeError`` when
@@ -64,6 +70,7 @@ and ``Result.final_error`` / ``initial_error`` had no default for ``compute_erro
 
 Github Pull Requests
 ....................
+- `#104`_ Annotate every function and check the types in CI (@patricksnape)
 - `#105`_ Fix six bugs found while typing (@patricksnape)
 - `#98`_ Use menpo's trimmed PCA models (fitter, MultilinearModel, ShapeModel.project) (@patricksnape)
 - `#99`_ NICP: do not close sys.stdout, add a stability factor to the solve (@patricksnape)
@@ -74,6 +81,7 @@ Github Pull Requests
 .. _#97: https://github.com/menpo/menpo3d/pull/97
 .. _#98: https://github.com/menpo/menpo3d/pull/98
 .. _#105: https://github.com/menpo/menpo3d/pull/105
+.. _#104: https://github.com/menpo/menpo3d/pull/104
 .. _#99: https://github.com/menpo/menpo3d/pull/99
 .. _#100: https://github.com/menpo/menpo3d/pull/100
 .. _#101: https://github.com/menpo/menpo3d/pull/101

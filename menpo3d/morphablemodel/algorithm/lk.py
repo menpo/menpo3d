@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
 import numpy as np
 
 from menpo.feature import gradient as fast_gradient
@@ -9,9 +13,24 @@ from menpo3d.rasterize import rasterize_barycentric_coordinates
 from .derivatives import d_camera_d_camera_parameters, d_camera_d_shape_parameters
 from ..result import MMAlgorithmResult
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from menpo.shape.mesh.base import TriMesh
+    from menpo.shape.mesh.coloured import ColouredTriMesh
+    from menpo.shape.mesh.textured import TexturedTriMesh
+    from menpo.shape.pointcloud import PointCloud
+    from numpy.typing import NDArray
+    from menpo3d.camera import OrthographicCamera
+    from ..base import MorphableModel
+
+    # what a morphable model synthesises
+    MMMesh = ColouredTriMesh | TexturedTriMesh
+
 
 class LucasKanade(object):
-    def __init__(self, model, n_samples, eps=1e-3):
+    def __init__(
+        self, model: MorphableModel, n_samples: int, eps: float = 1e-3
+    ) -> None:
         self.model = model
         self.eps = eps
         self.n_samples = n_samples
@@ -19,7 +38,7 @@ class LucasKanade(object):
         self._precompute()
 
     @property
-    def n(self):
+    def n(self) -> int:
         r"""
         Returns the number of active components of the shape model.
 
@@ -28,7 +47,7 @@ class LucasKanade(object):
         return self.model.shape_model.n_components
 
     @property
-    def m(self):
+    def m(self) -> int:
         r"""
         Returns the number of active components of the texture model.
 
@@ -37,16 +56,16 @@ class LucasKanade(object):
         return self.model.texture_model.n_components
 
     @property
-    def n_vertices(self):
+    def n_vertices(self) -> int:
         r"""
         Returns the number of vertices of the shape model's trimesh.
 
         :type: `int`
         """
-        return self.model.shape_model.template_instance.n_points
+        return self.model._shape_template.n_points
 
     @property
-    def n_channels(self):
+    def n_channels(self) -> int:
         r"""
         Returns the number of channels of the texture model.
 
@@ -54,7 +73,9 @@ class LucasKanade(object):
         """
         return self.model.n_channels
 
-    def visible_sample_points(self, instance_in_img, image_shape):
+    def visible_sample_points(
+        self, instance_in_img: TriMesh, image_shape: Sequence[Any]
+    ) -> tuple[NDArray[Any], NDArray[Any], NDArray[Any], NDArray[Any]]:
         # Inverse rendering
         yx, bcoords, tri_indices = rasterize_barycentric_coordinates(
             instance_in_img, image_shape
@@ -71,11 +92,13 @@ class LucasKanade(object):
 
         return vertex_indices, bcoords, tri_indices, yx
 
-    def sample(self, x, bcoords, vertex_indices):
+    def sample(
+        self, x: NDArray[Any], bcoords: NDArray[Any], vertex_indices: NDArray[Any]
+    ) -> NDArray[Any]:
         per_vert_per_pixel = x[vertex_indices]
         return np.sum(per_vert_per_pixel * bcoords[..., None], axis=1)
 
-    def gradient(self, image):
+    def gradient(self, image: Image) -> tuple[Image, Image]:
         # Compute the gradient of the image
         grad = fast_gradient(image)
 
@@ -87,14 +110,14 @@ class LucasKanade(object):
 
     def compute_cost(
         self,
-        data_error,
-        lms_error,
-        shape_parameters,
-        texture_parameters,
-        shape_prior_weight,
-        texture_prior_weight,
-        landmarks_prior_weight,
-    ):
+        data_error: NDArray[Any],
+        lms_error: NDArray[Any] | None,
+        shape_parameters: NDArray[Any],
+        texture_parameters: NDArray[Any],
+        shape_prior_weight: float | None,
+        texture_prior_weight: float | None,
+        landmarks_prior_weight: float | None,
+    ) -> float:
         # Cost of data term
         current_cost = data_error.T.dot(data_error)
 
@@ -112,11 +135,19 @@ class LucasKanade(object):
 
         # Cost of landmarks prior
         if landmarks_prior_weight is not None:
+            assert lms_error is not None  # computed whenever the landmarks prior is on
             current_cost += landmarks_prior_weight * lms_error.T.dot(lms_error)
 
         return current_cost
 
-    def J_lms(self, camera, warped_uv, shape_pc_uv, camera_update, focal_length_update):
+    def J_lms(
+        self,
+        camera: OrthographicCamera,
+        warped_uv: NDArray[Any],
+        shape_pc_uv: NDArray[Any],
+        camera_update: bool,
+        focal_length_update: bool,
+    ) -> tuple[NDArray[Any], int]:
         # Compute derivative of camera wrt shape and camera parameters
         J = d_camera_d_shape_parameters(camera, warped_uv, shape_pc_uv)
         n_camera_parameters = 0
@@ -132,16 +163,39 @@ class LucasKanade(object):
         J = np.transpose(J, (1, 0, 2)).reshape(n_params, -1)
         return J, n_camera_parameters
 
-    def _precompute(self):
+    def run(
+        self,
+        image: Image,
+        initial_mesh: MMMesh,
+        camera: OrthographicCamera,
+        gt_mesh: TriMesh | None = None,
+        max_iters: int = 20,
+        camera_update: bool = False,
+        focal_length_update: bool = False,
+        reconstruction_weight: float | None = 1.0,
+        shape_prior_weight: float | None = 1.0,
+        texture_prior_weight: float | None = 1.0,
+        landmarks: PointCloud | None = None,
+        landmarks_prior_weight: float | None = 1.0,
+        return_costs: bool = False,
+        verbose: bool = True,
+    ) -> MMAlgorithmResult:
+        raise NotImplementedError
+
+    def _precompute(self) -> None:
         # Rescale shape and appearance components to have size:
         # n_vertices x (n_components * n_dims)
         shape_pc = self.model.shape_model.components.T
-        self.shape_pc = shape_pc.reshape([self.n_vertices, -1])
+        self.shape_pc: NDArray[Any] = shape_pc.reshape([self.n_vertices, -1])
 
         # Priors
-        self.J_shape_prior = 1.0 / np.array(self.model.shape_model.eigenvalues)
-        self.J_texture_prior = 1.0 / np.array(self.model.texture_model.eigenvalues)
-        self.shape_pc_lms = shape_pc.reshape([self.n_vertices, 3, -1])[
+        self.J_shape_prior: NDArray[Any] = 1.0 / np.array(
+            self.model.shape_model.eigenvalues
+        )
+        self.J_texture_prior: NDArray[Any] = 1.0 / np.array(
+            self.model.texture_model.eigenvalues
+        )
+        self.shape_pc_lms: NDArray[Any] = shape_pc.reshape([self.n_vertices, 3, -1])[
             self.model.model_landmarks_index
         ]
 
@@ -154,21 +208,21 @@ class SimultaneousForwardAdditive(LucasKanade):
 
     def run(
         self,
-        image,
-        initial_mesh,
-        camera,
-        gt_mesh=None,
-        max_iters=20,
-        camera_update=False,
-        focal_length_update=False,
-        reconstruction_weight=1.0,
-        shape_prior_weight=1.0,
-        texture_prior_weight=1.0,
-        landmarks=None,
-        landmarks_prior_weight=1.0,
-        return_costs=False,
-        verbose=True,
-    ):
+        image: Image,
+        initial_mesh: MMMesh,
+        camera: OrthographicCamera,
+        gt_mesh: TriMesh | None = None,
+        max_iters: int = 20,
+        camera_update: bool = False,
+        focal_length_update: bool = False,
+        reconstruction_weight: float | None = 1.0,
+        shape_prior_weight: float | None = 1.0,
+        texture_prior_weight: float | None = 1.0,
+        landmarks: PointCloud | None = None,
+        landmarks_prior_weight: float | None = 1.0,
+        return_costs: bool = False,
+        verbose: bool = True,
+    ) -> MMAlgorithmResult:
         # Parse landmarks prior options
         if landmarks is None or landmarks_prior_weight is None:
             landmarks_prior_weight = None
@@ -221,7 +275,9 @@ class SimultaneousForwardAdditive(LucasKanade):
 
             # Sample all the terms from the model part at the sample locations
             warped_uv = self.sample(instance_w, bcoords, vertex_indices)
-            texture_uv = instance.sample_texture_with_barycentric_coordinates(
+            # sample_texture_with_barycentric_coordinates is patched onto the
+            # meshes by menpo3d.barycentric
+            texture_uv = instance.sample_texture_with_barycentric_coordinates(  # type: ignore[union-attr]
                 bcoords, tri_indices
             )
             texture_pc_uv = self.model.sample_texture_model(bcoords, tri_indices)
@@ -323,6 +379,7 @@ class SimultaneousForwardAdditive(LucasKanade):
             # Update parameters
             shape_parameters += d_shape
             if camera_update:
+                assert d_camera is not None  # solve gives it when camera_update
                 camera_parameters = camera_parameters_update(
                     camera_parameters, d_camera
                 )
@@ -360,13 +417,13 @@ class SimultaneousForwardAdditive(LucasKanade):
 
     def solve(
         self,
-        hessian,
-        sd_error,
-        reconstruction_prior_weight,
-        camera_update,
-        focal_length_update,
-        camera,
-    ):
+        hessian: NDArray[Any],
+        sd_error: NDArray[Any],
+        reconstruction_prior_weight: float | None,
+        camera_update: bool,
+        focal_length_update: bool,
+        camera: OrthographicCamera,
+    ) -> tuple[NDArray[Any], NDArray[Any] | None, NDArray[Any]]:
         # Solve
         ds = -np.linalg.solve(hessian, sd_error)
 
@@ -403,16 +460,16 @@ class SimultaneousForwardAdditive(LucasKanade):
 
     def J_data(
         self,
-        camera,
-        warped_uv,
-        shape_pc_uv,
-        texture_pc_uv,
-        grad_x_uv,
-        grad_y_uv,
-        camera_update,
-        focal_length_update,
-        reconstruction_prior_weight,
-    ):
+        camera: OrthographicCamera,
+        warped_uv: NDArray[Any],
+        shape_pc_uv: NDArray[Any],
+        texture_pc_uv: NDArray[Any],
+        grad_x_uv: NDArray[Any],
+        grad_y_uv: NDArray[Any],
+        camera_update: bool,
+        focal_length_update: bool,
+        reconstruction_prior_weight: float,
+    ) -> tuple[NDArray[Any], int]:
         # Compute derivative of camera wrt shape and camera parameters
         dp_da_dr = d_camera_d_shape_parameters(camera, warped_uv, shape_pc_uv)
         n_camera_parameters = 0
@@ -439,7 +496,7 @@ class SimultaneousForwardAdditive(LucasKanade):
         J = np.transpose(J, (1, 0, 2)).reshape(n_params, -1)
         return reconstruction_prior_weight * J, n_camera_parameters
 
-    def __str__(self):
+    def __str__(self) -> str:
         return "Simultaneous Forward Additive"
 
 
@@ -451,21 +508,21 @@ class WibergForwardAdditive(LucasKanade):
 
     def run(
         self,
-        image,
-        initial_mesh,
-        camera,
-        gt_mesh=None,
-        max_iters=20,
-        camera_update=False,
-        focal_length_update=False,
-        reconstruction_weight=1.0,
-        shape_prior_weight=1.0,
-        texture_prior_weight=1.0,
-        landmarks=None,
-        landmarks_prior_weight=1.0,
-        return_costs=False,
-        verbose=True,
-    ):
+        image: Image,
+        initial_mesh: MMMesh,
+        camera: OrthographicCamera,
+        gt_mesh: TriMesh | None = None,
+        max_iters: int = 20,
+        camera_update: bool = False,
+        focal_length_update: bool = False,
+        reconstruction_weight: float | None = 1.0,
+        shape_prior_weight: float | None = 1.0,
+        texture_prior_weight: float | None = 1.0,
+        landmarks: PointCloud | None = None,
+        landmarks_prior_weight: float | None = 1.0,
+        return_costs: bool = False,
+        verbose: bool = True,
+    ) -> MMAlgorithmResult:
         # Parse landmarks prior options
         if landmarks is None or landmarks_prior_weight is None:
             landmarks_prior_weight = None
@@ -520,8 +577,9 @@ class WibergForwardAdditive(LucasKanade):
             warped_uv = self.sample(instance_w, bcoords, vertex_indices)
             texture_pc_uv = self.model.sample_texture_model(bcoords, tri_indices)
             texture_pc_uv = texture_pc_uv.reshape((-1, self.m))
+            # patched onto the meshes by menpo3d.barycentric
             m_texture_uv = (
-                self.model.instance().sample_texture_with_barycentric_coordinates(
+                self.model.instance().sample_texture_with_barycentric_coordinates(  # type: ignore[union-attr]
                     bcoords, tri_indices
                 )
             )
@@ -611,6 +669,7 @@ class WibergForwardAdditive(LucasKanade):
             # Update parameters
             shape_parameters += d_shape
             if camera_update:
+                assert d_camera is not None  # solve gives it when camera_update
                 camera_parameters = camera_parameters_update(
                     camera_parameters, d_camera
                 )
@@ -645,27 +704,27 @@ class WibergForwardAdditive(LucasKanade):
             costs=costs,
         )
 
-    def project_out(self, J, U):
+    def project_out(self, J: NDArray[Any], U: NDArray[Any]) -> NDArray[Any]:
         tmp = J.dot(U)
         return J - tmp.dot(U.T)
 
-    def compute_hessian(self, sd):
+    def compute_hessian(self, sd: NDArray[Any]) -> NDArray[Any]:
         n_params = sd.shape[1]
         sd = np.transpose(sd, (1, 0, 2)).reshape(n_params, -1)
         return sd.dot(sd.T)
 
     def J_data(
         self,
-        camera,
-        warped_uv,
-        shape_pc_uv,
-        texture_pc_uv,
-        grad_x_uv,
-        grad_y_uv,
-        camera_update,
-        focal_length_update,
-        reconstruction_prior_weight,
-    ):
+        camera: OrthographicCamera,
+        warped_uv: NDArray[Any],
+        shape_pc_uv: NDArray[Any],
+        texture_pc_uv: NDArray[Any],
+        grad_x_uv: NDArray[Any],
+        grad_y_uv: NDArray[Any],
+        camera_update: bool,
+        focal_length_update: bool,
+        reconstruction_prior_weight: float,
+    ) -> tuple[NDArray[Any], int]:
         # Compute derivative of camera wrt shape and camera parameters
         dp_da_dr = d_camera_d_shape_parameters(camera, warped_uv, shape_pc_uv)
         n_camera_parameters = 0
@@ -689,7 +748,13 @@ class WibergForwardAdditive(LucasKanade):
         # Concatenate to create the data term steepest descent
         return reconstruction_prior_weight * PJ, n_camera_parameters
 
-    def solve(self, hessian, sd_error, camera_update, focal_length_update):
+    def solve(
+        self,
+        hessian: NDArray[Any],
+        sd_error: NDArray[Any],
+        camera_update: bool,
+        focal_length_update: bool,
+    ) -> tuple[NDArray[Any], NDArray[Any] | None]:
         # Solve
         ds = -np.linalg.solve(hessian, sd_error)
 
@@ -715,16 +780,18 @@ class WibergForwardAdditive(LucasKanade):
 
         return d_shape, d_camera
 
-    def _precompute(self):
+    def _precompute(self) -> None:
         # call super method
         super(WibergForwardAdditive, self)._precompute()
         self.texture_T = self.model.texture_model.components.T
 
-    def __str__(self):
+    def __str__(self) -> str:
         return "Wiberg Forward Additive"
 
 
-def quaternion_multiply(current_q, increment_q):
+def quaternion_multiply(
+    current_q: NDArray[Any], increment_q: NDArray[Any]
+) -> NDArray[Any]:
     # Make sure that the q increment has unit norm
     increment_q /= np.linalg.norm(increment_q)
     # Update
@@ -741,7 +808,7 @@ def quaternion_multiply(current_q, increment_q):
     )
 
 
-def camera_parameters_update(c, dc):
+def camera_parameters_update(c: NDArray[Any], dc: NDArray[Any]) -> NDArray[Any]:
     # Add for focal length and translation parameters, but multiply for
     # quaternions
     new = c + dc

@@ -5,9 +5,24 @@ renders for the offline PNG, the notebook widget and the standalone window, so t
 GPU objects are built lazily from the scene's NumPy data and freed when the last holder releases the scene.
 """
 
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any, TypeAlias
+
 import numpy as np
+from numpy.typing import NDArray
 
 from .overlay import draw_overlays
+
+if TYPE_CHECKING:
+    from menpo.visualize.types import Colour
+
+    from .camera import OrbitCamera
+    from .scene import Item, Scene
+
+#: what the scene's items became on the GPU: ``refs``, ``version``, the ``drawables`` and the GL ``objects`` to release
+GPUEntry: TypeAlias = dict[str, Any]
 
 _MESH_VS = """#version 330
 uniform mat4 mvp; uniform mat3 nmat; uniform float psize;
@@ -89,13 +104,15 @@ uniform vec3 colour; uniform float alpha; in vec3 n; out vec4 frag;
 void main(){ float d = abs(dot(normalize(n), normalize(vec3(0.3, 0.5, 1.0)))); frag = vec4(colour*(0.3 + 0.7*d), alpha); }"""
 
 
-def _arrow_geometry(sides=8):
+def _arrow_geometry(sides: int = 8) -> tuple[NDArray[np.float32], NDArray[np.int32]]:
     """Unit arrow along +z: a thin shaft (radius 0.03 of the length) and a cone head (radius 0.09)."""
     t = np.linspace(0, 2 * np.pi, sides, endpoint=False)
     c, s = np.cos(t), np.sin(t)
-    verts, norms, tris = [], [], []
+    verts: list[tuple[float, float, float]] = []
+    norms: list[NDArray[np.float64]] = []
+    tris: list[tuple[int, int, int]] = []
 
-    def ring(radius, z, nz):
+    def ring(radius: float, z: float, nz: float) -> int:
         base = len(verts)
         for i in range(sides):
             verts.append((radius * c[i], radius * s[i], z))
@@ -115,7 +132,7 @@ def _arrow_geometry(sides=8):
 class GLRenderer:
     MAX_FBOS = 6
 
-    def __init__(self, backend=None, samples=4):
+    def __init__(self, backend: str | None = None, samples: int = 4) -> None:
         import moderngl
 
         from menpo3d._gl import create_context
@@ -128,12 +145,15 @@ class GLRenderer:
         ctx.enable(moderngl.DEPTH_TEST | moderngl.PROGRAM_POINT_SIZE | moderngl.BLEND)
         ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
         self.max_point = float(ctx.info.get("GL_POINT_SIZE_RANGE", (1, 64))[1])
-        self.p_mesh = ctx.program(vertex_shader=_MESH_VS, fragment_shader=_MESH_FS)
-        self.p_line = ctx.program(vertex_shader=_LINE_VS, fragment_shader=_LINE_FS)
-        self.p_sphere = ctx.program(
+        # moderngl Programs, typed Any: indexing one gives a Uniform for these names, but the stubs' type is a union
+        self.p_mesh: Any = ctx.program(vertex_shader=_MESH_VS, fragment_shader=_MESH_FS)
+        self.p_line: Any = ctx.program(vertex_shader=_LINE_VS, fragment_shader=_LINE_FS)
+        self.p_sphere: Any = ctx.program(
             vertex_shader=_SPHERE_VS, fragment_shader=_SPHERE_FS
         )
-        self.p_arrow = ctx.program(vertex_shader=_ARROW_VS, fragment_shader=_ARROW_FS)
+        self.p_arrow: Any = ctx.program(
+            vertex_shader=_ARROW_VS, fragment_shader=_ARROW_FS
+        )
         self.corner = ctx.buffer(
             np.array([[0, -1], [0, 1], [1, -1], [1, 1]], "f4").tobytes()
         )
@@ -143,18 +163,22 @@ class GLRenderer:
             ctx.buffer(idx.tobytes()),
         )
         self.arrow_n = len(idx) * 3
-        self._fbos = {}
-        self._gpu = {}  # scene id -> dict(version, drawables, objects, refs)
+        self._fbos: dict[
+            tuple[int, int], tuple[Any, Any]
+        ] = {}  # moderngl Framebuffers: (msaa or None, flat)
+        self._gpu: dict[
+            str, GPUEntry
+        ] = {}  # scene id -> dict(version, drawables, objects, refs)
 
     # ---- GPU data for a scene
-    def acquire(self, scene):
+    def acquire(self, scene: Scene) -> None:
         entry = self._gpu.setdefault(
             scene.id, dict(version=None, drawables=[], objects=[], refs=0)
         )
         entry["refs"] += 1
         self._sync(scene, entry)
 
-    def release(self, scene):
+    def release(self, scene: Scene) -> None:
         entry = self._gpu.get(scene.id)
         if entry is None or entry["refs"] == 0:
             return
@@ -163,19 +187,19 @@ class GLRenderer:
             self._free(entry)
             del self._gpu[scene.id]
 
-    def on_gpu(self):
+    def on_gpu(self) -> dict[str, int]:
         return {sid: e["refs"] for sid, e in self._gpu.items()}
 
-    def stats(self):
+    def stats(self) -> dict[str, Any]:
         """For scene-streamer's ``/stats``: what is on the GPU, and how many frame buffers."""
         return dict(gpu=self.on_gpu(), fbos=len(self._fbos))
 
-    def _free(self, entry):
+    def _free(self, entry: GPUEntry) -> None:
         for obj in entry["objects"]:
             obj.release()
         entry["objects"], entry["drawables"] = [], []
 
-    def _sync(self, scene, entry):
+    def _sync(self, scene: Scene, entry: GPUEntry) -> None:
         if entry["version"] == scene.version:
             return
         self._free(entry)
@@ -185,12 +209,12 @@ class GLRenderer:
         entry["version"] = scene.version
         entry["items"] = items
 
-    def _buf(self, entry, data):
+    def _buf(self, entry: GPUEntry, data: bytes) -> Any:  # a moderngl Buffer
         b = self.ctx.buffer(data)
         entry["objects"].append(b)
         return b
 
-    def _build(self, item, entry):
+    def _build(self, item: Item, entry: GPUEntry) -> None:
         ctx, kind = self.ctx, item["kind"]
         keep = lambda o: (entry["objects"].append(o), o)[1]  # noqa: E731
         if kind == "mesh":
@@ -285,11 +309,23 @@ class GLRenderer:
                 )
                 entry["drawables"].append(("arrows", item, vao, len(item["points"])))
 
-    def _build_lines(self, entry, pts, edges, colour, width, alpha):
+    def _build_lines(
+        self,
+        entry: GPUEntry,
+        pts: NDArray[Any],
+        edges: NDArray[Any],
+        colour: NDArray[Any] | Sequence[float],
+        width: float,
+        alpha: float,
+    ) -> None:
         """colour: one RGB triple or an (n, 3) array of per-vertex colours (interpolated along each edge)."""
         if not len(edges):
             return
-        col = np.tile(colour, (len(pts), 1)) if np.ndim(colour) == 1 else colour
+        col = (
+            np.tile(colour, (len(pts), 1))
+            if np.ndim(colour) == 1
+            else np.asarray(colour)
+        )
         seg = np.hstack(
             [pts[edges[:, 0]], pts[edges[:, 1]], col[edges[:, 0]], col[edges[:, 1]]]
         ).astype("f4")
@@ -306,7 +342,15 @@ class GLRenderer:
             ("lines", dict(width=width, alpha=alpha), vao, len(seg))
         )
 
-    def _build_markers(self, entry, pts, size, colour, style, alpha):
+    def _build_markers(
+        self,
+        entry: GPUEntry,
+        pts: NDArray[Any],
+        size: float,
+        colour: Colour,
+        style: str,
+        alpha: float,
+    ) -> None:
         vbo = self._buf(entry, np.ascontiguousarray(pts, "f4").tobytes())
         vao = self.ctx.vertex_array(self.p_sphere, [(vbo, "3f", "in_pos")])
         entry["objects"].append(vao)
@@ -320,7 +364,7 @@ class GLRenderer:
         )
 
     # ---- framebuffers
-    def _fbo(self, w, h):
+    def _fbo(self, w: int, h: int) -> tuple[Any, Any]:
         key = (w, h)
         fbo = self._fbos.pop(key, None)
         if fbo is None:
@@ -343,19 +387,26 @@ class GLRenderer:
         self._fbos[key] = fbo
         return fbo
 
-    def _drop_fbo(self, key):
+    def _drop_fbo(self, key: tuple[int, int]) -> None:
         for fb in self._fbos.pop(key):
             if fb is not None:
                 for a in (*fb.color_attachments, fb.depth_attachment):
                     a.release()
                 fb.release()
 
-    def release_framebuffers(self):
+    def release_framebuffers(self) -> None:
         while self._fbos:
             self._drop_fbo(next(iter(self._fbos)))
 
     # ---- drawing
-    def render(self, scene, camera, width, height, style=None):
+    def render(
+        self,
+        scene: Scene,
+        camera: OrbitCamera,
+        width: int,
+        height: int,
+        style: dict[str, Any] | None = None,
+    ) -> tuple[NDArray[Any], NDArray[Any]]:
         """Returns (rgb top-down uint8 (h, w, 3), mvp as a row-major standard projection matrix for client overlays)."""
         style = style or {}
         held = scene.id in self._gpu
@@ -369,7 +420,15 @@ class GLRenderer:
             if not held:
                 self.release(scene)
 
-    def _draw(self, scene, entry, camera, width, height, style):
+    def _draw(
+        self,
+        scene: Scene,
+        entry: GPUEntry,
+        camera: OrbitCamera,
+        width: int,
+        height: int,
+        style: dict[str, Any],
+    ) -> tuple[NDArray[Any], NDArray[Any]]:
         ctx = self.ctx
         msaa, flat = self._fbo(width, height)
         target = msaa or flat
@@ -385,7 +444,7 @@ class GLRenderer:
         mat = lambda m: m.T.astype("f4").tobytes()  # noqa: E731
         wireframe_override = style.get("wireframe")
 
-        def passes(transparent):
+        def passes(transparent: bool) -> None:
             for drawable in entry["drawables"]:
                 kind, item, vao, extra = drawable
                 alpha = item["alpha"]
@@ -462,7 +521,15 @@ class GLRenderer:
         return draw_overlays(rgb, scene.items), std
 
     # ---- picking: ray against the scene's triangles, no extra pass
-    def pick(self, scene, camera, width, height, x, y):
+    def pick(
+        self,
+        scene: Scene,
+        camera: OrbitCamera,
+        width: int,
+        height: int,
+        x: float,
+        y: float,
+    ) -> dict[str, Any] | None:
         std = camera.projection_matrix(width / height) @ camera.view_matrix()
         inv = np.linalg.inv(std)
         ndc = np.array([2 * x / width - 1, 1 - 2 * y / height])
@@ -508,7 +575,7 @@ class GLRenderer:
         return best
 
 
-def _vertex_colours(item):
+def _vertex_colours(item: Item) -> NDArray[Any] | Sequence[float]:
     """What a wireframe is drawn with: per-vertex colours, the texture sampled at each vertex, or the flat colour."""
     if item["colours"] is not None:
         return item["colours"]
@@ -521,7 +588,7 @@ def _vertex_colours(item):
     return item["colour"]
 
 
-def _vertex_normals(p, t):
+def _vertex_normals(p: NDArray[Any], t: NDArray[Any]) -> NDArray[np.float32]:
     p, t = p.astype(float), t.astype(int)
     fn = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
     n = np.zeros_like(p)
@@ -532,7 +599,7 @@ def _vertex_normals(p, t):
     )
 
 
-def _auto_marker_size(points):
+def _auto_marker_size(points: NDArray[Any]) -> float:
     """Mayavi's automatic scale factor for a point set (what menpo's viewers fall back on)."""
     lo, hi = points.min(0), points.max(0)
     d = np.sqrt(((hi - lo) ** 2).sum() / (4 * len(points) ** 0.33))

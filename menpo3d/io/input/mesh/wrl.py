@@ -7,6 +7,15 @@ unless the texture coordinate or normal indices differ from ``coordIndex`` anywh
 which case every face corner becomes its own point.
 """
 
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+    from numpy.typing import NDArray
+    from pathlib import Path
+
 import re
 import warnings
 
@@ -16,33 +25,33 @@ _TOKEN = re.compile(r'#[^\n]*|"(?:[^"\\]|\\.)*"|[\[\]{}]|[^\s\[\]{},"#]+')
 
 
 class Node:
-    def __init__(self, type_):
+    def __init__(self, type_: str) -> None:
         self.type = type_
-        self.fields = {}
+        self.fields: dict[str, Any] = {}
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return "Node({}, {})".format(self.type, list(self.fields))
 
 
-def _tokenise(text):
+def _tokenise(text: str) -> list[str]:
     return [t for t in _TOKEN.findall(text) if t[0] != "#"]
 
 
 class _Parser:
-    def __init__(self, tokens):
+    def __init__(self, tokens: list[str]) -> None:
         self.tokens = tokens
         self.pos = 0
-        self.defs = {}
+        self.defs: dict[str, Node | None] = {}
 
-    def parse(self):
-        nodes = []
+    def parse(self) -> list[Node]:
+        nodes: list[Node] = []
         while self.pos < len(self.tokens):
             node = self.statement()
             if node is not None:
                 nodes.append(node)
         return nodes
 
-    def skip_group(self, open_, close):
+    def skip_group(self, open_: str, close: str) -> None:
         depth = 0
         while self.pos < len(self.tokens):
             token = self.tokens[self.pos]
@@ -54,7 +63,7 @@ class _Parser:
                 if depth == 0:
                     return
 
-    def statement(self):
+    def statement(self) -> Node | None:
         token = self.tokens[self.pos]
         if token == "PROTO":
             self.pos += 2
@@ -74,7 +83,7 @@ class _Parser:
             return None
         return self.node()
 
-    def node(self):
+    def node(self) -> Node | None:
         token = self.tokens[self.pos]
         self.pos += 1
         if token == "DEF":
@@ -108,7 +117,7 @@ class _Parser:
         self.pos += 1
         return node
 
-    def value(self):
+    def value(self) -> Any:
         tokens = self.tokens
         token = tokens[self.pos]
         if token == "[":
@@ -124,7 +133,7 @@ class _Parser:
                         return np.array([int(c, 0) for c in chunk], dtype=np.float64)
                     except ValueError:
                         return [c.strip('"') for c in chunk]
-            items = []
+            items: list[Node | None] = []
             while tokens[self.pos] != "]":
                 items.append(self.node())
             self.pos += 1
@@ -139,7 +148,7 @@ class _Parser:
             self.pos + 1 < len(tokens) and tokens[self.pos + 1] == "{"
         ):
             return self.node()
-        numbers = []
+        numbers: list[float] = []
         while self.pos < len(tokens) and _is_number(tokens[self.pos]):
             token = tokens[self.pos]
             numbers.append(
@@ -151,7 +160,7 @@ class _Parser:
         return numbers[0] if len(numbers) == 1 else np.array(numbers)
 
 
-def _is_number(token):
+def _is_number(token: str) -> bool:
     try:
         float(token)
         return True
@@ -159,7 +168,7 @@ def _is_number(token):
         return token[:2].lower() == "0x"
 
 
-def _shapes(nodes):
+def _shapes(nodes: Sequence[Node | None]) -> Iterator[Node]:
     for node in nodes:
         if node is None:
             continue
@@ -172,19 +181,28 @@ def _shapes(nodes):
                 yield from _shapes(value)
 
 
-def _split_faces(indices):
+def _split_faces(
+    indices: NDArray[Any] | Sequence[int],
+) -> tuple[NDArray[Any], NDArray[Any]]:
     r"""``coordIndex``-style ``-1`` terminated lists to ``(counts, flat)``."""
-    indices = np.asarray(indices, dtype=np.int64)
-    ends = np.flatnonzero(indices == -1)
+    values = np.asarray(indices, dtype=np.int64)
+    ends = np.flatnonzero(values == -1)
     counts = np.diff(np.concatenate([[-1], ends])) - 1
-    flat = indices[indices != -1]
-    if len(indices) and indices[-1] != -1:  # a last face without the terminating -1
-        counts = np.append(counts, len(indices) - (ends[-1] + 1 if len(ends) else 0))
+    flat = values[values != -1]
+    if len(values) and values[-1] != -1:  # a last face without the terminating -1
+        counts = np.append(counts, len(values) - (ends[-1] + 1 if len(ends) else 0))
     return counts, flat
 
 
 class WrlData:
-    def __init__(self, points, counts, connectivity, tcoords, colours):
+    def __init__(
+        self,
+        points: NDArray[Any],
+        counts: NDArray[Any],
+        connectivity: NDArray[Any],
+        tcoords: NDArray[Any] | None,
+        colours: NDArray[Any] | None,
+    ) -> None:
         self.points = points  # (n, 3) float32
         self.counts = counts
         self.connectivity = connectivity
@@ -192,7 +210,7 @@ class WrlData:
         self.colours = colours  # (m, 4) float64 in [0, 1] or None
 
 
-def read_wrl(path):
+def read_wrl(path: Path | str) -> WrlData:
     r"""Read the first ``IndexedFaceSet`` in a VRML 2.0 file.
 
     Returns
@@ -222,7 +240,7 @@ def read_wrl(path):
         )
     ifs = shapes[0].fields["geometry"]
 
-    def points_of(field, name, width):
+    def points_of(field: str, name: str, width: int) -> NDArray[Any] | None:
         node = ifs.fields.get(field)
         if not isinstance(node, Node):
             return None
@@ -263,7 +281,7 @@ def read_wrl(path):
         colours = rgba / 255.0
 
     # --- vtkVRMLImporter: do the texture coordinates and normals line up with the points?
-    def cells_match(cells, name):
+    def cells_match(cells: tuple[NDArray[Any], NDArray[Any]], name: str) -> bool:
         if cells[0].shape != counts.shape:
             warnings.warn(
                 "Number of faces does not match {} faces, output may not be correct".format(
@@ -290,9 +308,18 @@ def read_wrl(path):
         elif normal_cells is not None and normal_cells[0].shape != counts.shape:
             warnings.warn("Number of faces does not match normal faces")
         else:
-            if have_tex and not cells_match(tcoord_cells, "texture"):
+            if (
+                have_tex
+                and tcoord_cells is not None
+                and not cells_match(tcoord_cells, "texture")
+            ):
                 corresponds = False
-            if corresponds and have_nrm and not cells_match(normal_cells, "normal"):
+            if (
+                corresponds
+                and have_nrm
+                and normal_cells is not None
+                and not cells_match(normal_cells, "normal")
+            ):
                 corresponds = False
 
     if corresponds:
@@ -301,13 +328,11 @@ def read_wrl(path):
     # rejig: one point per face corner, polygons whose texture/normal faces differ in size are dropped
     starts = np.cumsum(counts) - counts
     tex_counts = tcoord_cells[0] if tcoord_cells is not None else np.zeros_like(counts)
-    tex_starts = (
-        (np.cumsum(tex_counts) - tex_counts) if tcoord_cells is not None else None
-    )
+    tex_starts = np.cumsum(tex_counts) - tex_counts
     nrm_counts = normal_cells[0] if normal_cells is not None else np.zeros_like(counts)
     keep = np.ones(len(counts), dtype=bool)
 
-    def same_size(other_counts):
+    def same_size(other_counts: NDArray[Any]) -> NDArray[Any]:
         # faces without a counterpart (the other list is shorter) are dropped, like faces of another size
         n = min(len(counts), len(other_counts))
         equal = np.zeros(len(counts), dtype=bool)
