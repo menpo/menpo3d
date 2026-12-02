@@ -68,8 +68,12 @@ the larger side of the image); ``Result.view_gt_mesh`` checked for the initial m
 and ``Result.final_error`` / ``initial_error`` had no default for ``compute_error``, so ``str(result)`` raised a
 ``TypeError`` for any result with a ground truth mesh.
 
+The package ships ``py.typed`` (`#106`_): mypy and other type checkers use its annotations in the code that
+uses it.
+
 Github Pull Requests
 ....................
+- `#106`_ Ship ``py.typed``, so that type checkers use the annotations (@patricksnape)
 - `#104`_ Annotate every function and check the types in CI (@patricksnape)
 - `#105`_ Fix six bugs found while typing (@patricksnape)
 - `#98`_ Use menpo's trimmed PCA models (fitter, MultilinearModel, ShapeModel.project) (@patricksnape)
@@ -81,6 +85,7 @@ Github Pull Requests
 .. _#97: https://github.com/menpo/menpo3d/pull/97
 .. _#98: https://github.com/menpo/menpo3d/pull/98
 .. _#105: https://github.com/menpo/menpo3d/pull/105
+.. _#106: https://github.com/menpo/menpo3d/pull/106
 .. _#104: https://github.com/menpo/menpo3d/pull/104
 .. _#99: https://github.com/menpo/menpo3d/pull/99
 .. _#100: https://github.com/menpo/menpo3d/pull/100
