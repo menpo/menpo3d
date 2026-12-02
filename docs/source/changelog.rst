@@ -53,8 +53,18 @@ means the viewer's own default: red for markers, lines and meshes, black for the
 and the normals. A colour that is given is used as before. The same code was in 0.10.0's
 predecessors (the Mayavi viewers), so older versions are probably affected too.
 
+**Bugs fixed** (`#105`_). ``check_multi_scale_param`` raised an ``AttributeError`` (``collections.Iterable``
+is gone since Python 3.10) instead of its ``ValueError``; the ``.pts3`` importer was the docstring of ``pts_importer``
+(a ``str``), not an importer; ``mjson_importer`` had ``texture_resolver=True`` as its default (a ``TypeError`` when
+called directly) and wrapped ``tcoords`` in a tuple; ``PerspectiveCamera.init_from_2d_projected_shape`` gave
+``focal_length=None`` to the projection of the camera it returned (it is now the default of the intrinsic matrix,
+the larger side of the image); ``Result.view_gt_mesh`` checked for the initial mesh instead of the ground truth one;
+and ``Result.final_error`` / ``initial_error`` had no default for ``compute_error``, so ``str(result)`` raised a
+``TypeError`` for any result with a ground truth mesh.
+
 Github Pull Requests
 ....................
+- `#105`_ Fix six bugs found while typing (@patricksnape)
 - `#98`_ Use menpo's trimmed PCA models (fitter, MultilinearModel, ShapeModel.project) (@patricksnape)
 - `#99`_ NICP: do not close sys.stdout, add a stability factor to the solve (@patricksnape)
 - `#100`_ NICP: the edge mask is about the boundary triangles of the target (@patricksnape)
@@ -63,6 +73,7 @@ Github Pull Requests
 
 .. _#97: https://github.com/menpo/menpo3d/pull/97
 .. _#98: https://github.com/menpo/menpo3d/pull/98
+.. _#105: https://github.com/menpo/menpo3d/pull/105
 .. _#99: https://github.com/menpo/menpo3d/pull/99
 .. _#100: https://github.com/menpo/menpo3d/pull/100
 .. _#101: https://github.com/menpo/menpo3d/pull/101

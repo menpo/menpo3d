@@ -235,7 +235,7 @@ def stl_importer(filepath, asset=None, **kwargs):
     return _construct_shape_type(points.astype(np.float64), trilist, None, None, None)
 
 
-def mjson_importer(filepath, asset=None, texture_resolver=True, **kwargs):
+def mjson_importer(filepath, asset=None, texture_resolver=None, **kwargs):
     r"""
     Import meshes that are in a simple JSON format.
 
@@ -264,9 +264,13 @@ def mjson_importer(filepath, asset=None, texture_resolver=True, **kwargs):
         if texture_path is not None and texture_path.exists():
             texture = mio.import_image(texture_path)
 
-    points = mesh_json["points"]
-    trilist = mesh_json["trilist"]
-    tcoords = (mesh_json.get("tcoords"),)
+    points = np.asarray(mesh_json["points"])
+    trilist = np.asarray(mesh_json["trilist"])
+    tcoords = mesh_json.get("tcoords")
+    if tcoords is not None:
+        tcoords = np.asarray(tcoords)
     colour_per_vertex = mesh_json.get("colour_per_vertex")
+    if colour_per_vertex is not None:
+        colour_per_vertex = np.asarray(colour_per_vertex)
 
     return _construct_shape_type(points, trilist, tcoords, texture, colour_per_vertex)
