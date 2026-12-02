@@ -60,6 +60,8 @@ class PerspectiveProjection(OrthographicProjection):
     ):
         from menpo3d.correspond import solve_pnp  # Avoid circular import
 
+        if focal_length is None:
+            focal_length = max(image_shape[0], image_shape[1])
         model_view_t, _ = solve_pnp(
             points_image,
             points_3d,
@@ -163,6 +165,8 @@ class PerspectiveCamera(OrthographicCamera):
     ):
         from menpo3d.correspond import solve_pnp  # Avoid circular import
 
+        if focal_length is None:
+            focal_length = max(image_shape[0], image_shape[1])
         model_view_t, _ = solve_pnp(
             points_image,
             points_3d,

@@ -1,4 +1,4 @@
-import collections
+import collections.abc as collections_abc
 import numpy as np
 
 
@@ -86,12 +86,12 @@ def check_multi_scale_param(n_scales, types, param_name, param):
     if none_in_types:
         if isinstance(param, new_types) or param is None:
             return [param] * n_scales
-        elif not isinstance(param, collections.Iterable):
+        elif not isinstance(param, collections_abc.Iterable):
             raise ValueError(error_msg)
     else:
         if isinstance(param, new_types):
             return [param] * n_scales
-        elif not isinstance(param, collections.Iterable):
+        elif not isinstance(param, collections_abc.Iterable):
             raise ValueError(error_msg)
 
     # Must be an iterable object

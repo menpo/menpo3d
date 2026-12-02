@@ -176,7 +176,7 @@ class Result(object):
         """
         return self._image
 
-    def final_error(self, compute_error):
+    def final_error(self, compute_error=None):
         r"""
         Returns the final error of the fitting process, if the ground truth
         mesh exists. This is the error computed based on the `final_mesh`.
@@ -208,7 +208,7 @@ class Result(object):
                 "final error cannot be computed"
             )
 
-    def initial_error(self, compute_error):
+    def initial_error(self, compute_error=None):
         r"""
         Returns the initial error of the fitting process, if the ground truth
         mesh and initial mesh exist. This is the error computed based on the
@@ -510,7 +510,7 @@ class Result(object):
         renderer : `menpo3d.visualize.TriMeshViewer3D`
             The Menpo3D rendering object.
         """
-        if self.initial_mesh is None:
+        if self.gt_mesh is None:
             raise ValueError("The ground truth mesh does not exist.")
         else:
             return self.gt_mesh.view(

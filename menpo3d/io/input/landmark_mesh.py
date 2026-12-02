@@ -8,7 +8,7 @@ from menpo.shape import PointCloud, LabelledPointUndirectedGraph
 
 
 pts_mesh_importer = partial(pts_importer, image_origin=False)
-pts_mesh_importer = pts_importer.__doc__
+pts_mesh_importer.__doc__ = pts_importer.__doc__
 
 
 def lm3_importer(filepath, asset=None, **kwargs):
