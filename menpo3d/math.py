@@ -1,12 +1,19 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
 import numpy as np
 from collections import namedtuple
 
-optimise = None  # expensive, from scipy
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
+
+optimise: Any = None  # expensive, from scipy (the scipy.optimize module)
 
 RadialFitResult = namedtuple("RadialFitResult", ["centre", "radius"])
 
 
-def radial_fit(p):
+def radial_fit(p: NDArray[Any]) -> RadialFitResult:
     """
     Find the least squares radial fitting a set of ND points.
 
@@ -31,7 +38,7 @@ def radial_fit(p):
     if optimise is None:
         from scipy import optimize  # expensive
 
-    def error(tuple_c, x):
+    def error(tuple_c: Any, x: NDArray[Any]) -> NDArray[Any]:
         c = np.array(tuple_c)
         err = r(x, c)
         return err - err.mean()
@@ -39,5 +46,5 @@ def radial_fit(p):
     r = lambda x, c: np.sqrt(np.sum((x - c) ** 2, axis=1))
     av_r = lambda x, c: np.mean(r(x, c))
     c_est = np.mean(p, axis=0)
-    c_i, ier = optimize.leastsq(error, c_est, args=p)
+    c_i, ier = optimize.leastsq(error, c_est, args=(p,))
     return RadialFitResult(centre=c_i, radius=av_r(p, c_i))

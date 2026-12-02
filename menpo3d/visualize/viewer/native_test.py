@@ -1,6 +1,8 @@
 """The native window (moderngl-window), driven the way the window system drives it and checked on its real framebuffer.
 Skipped where moderngl-window is missing or there is no display (a headless box without xvfb)."""
 
+from __future__ import annotations
+
 import os
 import sys
 import threading
@@ -45,7 +47,7 @@ def win(bunny):
     window.close()
 
 
-def test_the_window_shows_exactly_what_the_renderer_draws_the_right_way_up(win):
+def test_the_window_shows_exactly_what_the_renderer_draws_the_right_way_up(win) -> None:
     assert win.shown is not None
     on_screen = win.read_screen()
     assert on_screen.shape == win.shown.shape
@@ -56,13 +58,13 @@ def test_the_window_shows_exactly_what_the_renderer_draws_the_right_way_up(win):
     assert ink[: ink.shape[0] // 2].any() and ink[ink.shape[0] // 2 :].any()
 
 
-def test_nothing_is_rerendered_until_something_changes(win):
+def test_nothing_is_rerendered_until_something_changes(win) -> None:
     assert win.draw(swap=False) is False
     win.invalidate()
     assert win.draw(swap=False) is True
 
 
-def test_dragging_rotates_and_the_next_frame_differs(win):
+def test_dragging_rotates_and_the_next_frame_differs(win) -> None:
     before = win.shown.copy()
     azimuth = win.figure.get_pose()["azimuth"]
     win.win.mouse_press_event_func(
@@ -77,7 +79,7 @@ def test_dragging_rotates_and_the_next_frame_differs(win):
     )
 
 
-def test_dragging_right_moves_the_picture_the_way_the_mouse_moves(win):
+def test_dragging_right_moves_the_picture_the_way_the_mouse_moves(win) -> None:
     cam = win.figure.scene.camera
     target = cam.target.copy()
     win.press(50, 50, win.win.mouse.right)
@@ -91,7 +93,7 @@ def test_dragging_right_moves_the_picture_the_way_the_mouse_moves(win):
     ] < 0 and cam.azimuth == 0  # moved along the view's x axis, no rotation
 
 
-def test_shift_drag_pans_scrolling_zooms_and_r_resets(win):
+def test_shift_drag_pans_scrolling_zooms_and_r_resets(win) -> None:
     cam = win.figure.scene.camera
     target, distance = cam.target.copy(), cam.distance
     win.press(50, 50, win.win.mouse.left, shift=True)
@@ -106,7 +108,7 @@ def test_shift_drag_pans_scrolling_zooms_and_r_resets(win):
     )
 
 
-def test_a_click_picks_and_draws_a_crosshair_but_a_drag_does_not(win):
+def test_a_click_picks_and_draws_a_crosshair_but_a_drag_does_not(win) -> None:
     w, h = win.size()
     k = win.scale()
     x, y = w / 2 / k, h / 2 / k
@@ -122,7 +124,7 @@ def test_a_click_picks_and_draws_a_crosshair_but_a_drag_does_not(win):
     assert win.picked is None
 
 
-def test_changing_the_scene_from_another_thread_redraws(win, bunny):
+def test_changing_the_scene_from_another_thread_redraws(win, bunny) -> None:
     win.draw(swap=False)
     t = threading.Thread(
         target=lambda: win.figure.scene.add_markers(
@@ -139,7 +141,7 @@ def test_changing_the_scene_from_another_thread_redraws(win, bunny):
     ).any()
 
 
-def test_s_saves_a_png_and_escape_closes(win, tmp_path, monkeypatch):
+def test_s_saves_a_png_and_escape_closes(win, tmp_path, monkeypatch) -> None:
     monkeypatch.chdir(tmp_path)
     win.key(win.win.keys.S)
     assert list(tmp_path.glob("*.png"))
@@ -147,7 +149,7 @@ def test_s_saves_a_png_and_escape_closes(win, tmp_path, monkeypatch):
     assert win.closing
 
 
-def test_the_loop_runs_until_closed_and_cleans_up(bunny):
+def test_the_loop_runs_until_closed_and_cleans_up(bunny) -> None:
     window = make_window(bunny)
     n = len(window.figure.scene.listeners)
     threading.Timer(0.5, lambda: setattr(window, "_stop", window.win.close())).start()
@@ -155,13 +157,15 @@ def test_the_loop_runs_until_closed_and_cleans_up(bunny):
     assert window.win is None and len(window.figure.scene.listeners) == n - 1
 
 
-def test_closing_twice_is_fine(bunny):
+def test_closing_twice_is_fine(bunny) -> None:
     window = make_window(bunny)
     window.close()
     window.close()
 
 
-def test_show_picks_the_browser_when_there_is_no_native_window(bunny, monkeypatch):
+def test_show_picks_the_browser_when_there_is_no_native_window(
+    bunny, monkeypatch
+) -> None:
     fig = bunny.view(mesh_type="surface", new_figure=True).figure
     calls = []
     import menpo3d.visualize.viewer.native as native
@@ -183,7 +187,7 @@ def test_show_picks_the_browser_when_there_is_no_native_window(bunny, monkeypatc
         fig.show(window="x11")
 
 
-def test_a_missing_backend_is_reported_with_the_reason(bunny):
+def test_a_missing_backend_is_reported_with_the_reason(bunny) -> None:
     from menpo3d.visualize.viewer.native import open_window
 
     with pytest.raises(RuntimeError, match="could not open a window.*nonesuch"):

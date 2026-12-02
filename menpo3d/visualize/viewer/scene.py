@@ -5,26 +5,43 @@ renderer is attached. Items are immutable once added and the list is replaced, n
 read a scene while another thread changes it without a lock.
 """
 
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING, Any, TypeAlias
+
 import itertools
 import threading
 
 import numpy as np
+from matplotlib.colors import Colormap
+from numpy.typing import ArrayLike, NDArray
 
 from .camera import OrbitCamera
+
+if TYPE_CHECKING:
+    from menpo.visualize.types import Colour
+
+#: a scene item: its ``kind`` (mesh, lines, markers, vectors, labels, colorbar, text) and the arrays that go with it
+Item: TypeAlias = dict[str, Any]
+#: RGB in 0..1
+RGB: TypeAlias = tuple[float, ...]
+#: where screen text goes: a corner name or (x, y) as image fractions
+TextPosition: TypeAlias = str | tuple[float, float]
 
 _ids = itertools.count(1)
 
 DEFAULT_COLOUR = (0.85, 0.75, 0.65)
 
 
-def _f4(a, shape_tail):
+def _f4(a: ArrayLike, shape_tail: int) -> NDArray[np.float32]:
     a = np.ascontiguousarray(a, dtype="f4")
     if a.ndim != 2 or a.shape[1] != shape_tail:
         raise ValueError(f"expected an (n, {shape_tail}) array, got {a.shape}")
     return a
 
 
-def _rgb(colour):
+def _rgb(colour: Colour) -> RGB:
     if isinstance(colour, str):
         from matplotlib.colors import to_rgb
 
@@ -33,31 +50,35 @@ def _rgb(colour):
 
 
 class Scene:
-    def __init__(self, name=None, background=(1.0, 1.0, 1.0)):
+    def __init__(
+        self, name: str | int | None = None, background: Colour = (1.0, 1.0, 1.0)
+    ) -> None:
         self.id = f"scene{next(_ids)}"
         self.name = name or self.id
         self.background = _rgb(background)
-        self.items = ()  # replaced, never mutated
+        self.items: tuple[Item, ...] = ()  # replaced, never mutated
         self.version = 0
         self.camera = OrbitCamera()
         self.camera_fitted = False
         self.needs_fit = True  # new content after a clear re-frames the camera only if it is somewhere else or another size
-        self.listeners = []  # called with the scene after every change (the hub wakes its viewers)
+        self.listeners: list[
+            Callable[[Scene], None]
+        ] = []  # called with the scene after every change (the hub wakes its viewers)
         self._lock = threading.Lock()
 
     # ---- editing
-    def _changed(self):
+    def _changed(self) -> None:
         self.version += 1
         for listener in list(self.listeners):
             listener(self)
 
-    def _add(self, item):
+    def _add(self, item: Item) -> Item:
         with self._lock:
             self.items = self.items + (item,)
         self._changed()
         return item
 
-    def clear(self):
+    def clear(self) -> None:
         with self._lock:
             self.items = ()
         self.needs_fit = True
@@ -65,19 +86,19 @@ class Scene:
 
     def add_mesh(
         self,
-        points,
-        trilist,
-        colour=DEFAULT_COLOUR,
-        mode="surface",
-        alpha=1.0,
-        line_width=1.0,
-        colours=None,
-        tcoords=None,
-        texture=None,
-        ambient=0.0,
-        specular=0.0,
-        marker_size=None,
-    ):
+        points: ArrayLike,
+        trilist: ArrayLike,
+        colour: Colour = DEFAULT_COLOUR,
+        mode: str = "surface",
+        alpha: float = 1.0,
+        line_width: float = 1.0,
+        colours: ArrayLike | None = None,
+        tcoords: ArrayLike | None = None,
+        texture: ArrayLike | None = None,
+        ambient: float = 0.0,
+        specular: float = 0.0,
+        marker_size: float | None = None,
+    ) -> Item:
         """mode: 'surface' | 'wireframe' | 'points' | 'fancymesh'. colours: per-vertex RGB in 0..1. texture: (h, w, 3) uint8."""
         points = _f4(points, 3)
         item = dict(
@@ -99,7 +120,14 @@ class Scene:
         )
         return self._add(item)
 
-    def add_lines(self, points, edges, colour=(1, 0, 0), width=2.0, alpha=1.0):
+    def add_lines(
+        self,
+        points: ArrayLike,
+        edges: ArrayLike,
+        colour: Colour = (1, 0, 0),
+        width: float = 2.0,
+        alpha: float = 1.0,
+    ) -> Item:
         return self._add(
             dict(
                 kind="lines",
@@ -112,8 +140,14 @@ class Scene:
         )
 
     def add_markers(
-        self, points, size, colour=(1, 0, 0), style="sphere", alpha=1.0, step=None
-    ):
+        self,
+        points: ArrayLike,
+        size: float,
+        colour: Colour = (1, 0, 0),
+        style: str = "sphere",
+        alpha: float = 1.0,
+        step: int | None = None,
+    ) -> Item:
         """size is the sphere's diameter in scene units (Mayavi's scale_factor); style 'point' draws square pixels."""
         points = _f4(points, 3)
         if step:
@@ -131,14 +165,14 @@ class Scene:
 
     def add_vectors(
         self,
-        points,
-        vectors,
-        colour=(1, 0, 0),
-        scale=1.0,
-        width=2.0,
-        alpha=1.0,
-        step=None,
-    ):
+        points: ArrayLike,
+        vectors: ArrayLike,
+        colour: Colour = (1, 0, 0),
+        scale: float = 1.0,
+        width: float = 2.0,
+        alpha: float = 1.0,
+        step: int | None = None,
+    ) -> Item:
         """Arrows from points along vectors; the arrow's length is |vector| * scale (Mayavi's quiver3d)."""
         points, vectors = _f4(points, 3), _f4(vectors, 3)
         if step:
@@ -155,7 +189,13 @@ class Scene:
             )
         )
 
-    def add_labels(self, points, texts, colour=(0, 0, 0), size=None):
+    def add_labels(
+        self,
+        points: ArrayLike,
+        texts: Sequence[object],
+        colour: Colour = (0, 0, 0),
+        size: float | None = None,
+    ) -> Item:
         """Text anchored at 3D points, drawn by the client (size is the text height in scene units)."""
         return self._add(
             dict(
@@ -169,17 +209,17 @@ class Scene:
 
     def add_colorbar(
         self,
-        cmap="jet",
-        vmin=0.0,
-        vmax=1.0,
-        title=None,
-        position="right",
-        colour=(0, 0, 0),
-        n_ticks=5,
-        length=0.5,
-        thickness=0.035,
-        label_size=0.032,
-    ):
+        cmap: str | Colormap = "jet",
+        vmin: float = 0.0,
+        vmax: float = 1.0,
+        title: str | None = None,
+        position: str = "right",
+        colour: Colour = (0, 0, 0),
+        n_ticks: int = 5,
+        length: float = 0.5,
+        thickness: float = 0.035,
+        label_size: float = 0.032,
+    ) -> Item:
         """A colour bar in screen space (``position``: right, left, top or bottom). Sizes are fractions of the image height."""
         from .colormap import get_cmap
 
@@ -204,12 +244,12 @@ class Scene:
 
     def add_text(
         self,
-        text,
-        position="top-left",
-        colour=(0, 0, 0),
-        size=0.04,
-        background=None,
-    ):
+        text: object,
+        position: TextPosition = "top-left",
+        colour: Colour = (0, 0, 0),
+        size: float = 0.04,
+        background: Colour | None = None,
+    ) -> Item:
         """Text in screen space, e.g. statistics. ``position``: a corner ('top-left', 'bottom-right', ...) or (x, y) as image fractions;
         ``size`` is the line height as a fraction of the image height. Several lines are one string with newlines."""
         if not isinstance(position, str):
@@ -226,7 +266,7 @@ class Scene:
         )
 
     # ---- queries
-    def bounds(self):
+    def bounds(self) -> tuple[NDArray[Any], NDArray[Any]] | None:
         boxes = [
             (i["points"].min(0), i["points"].max(0))
             for i in self.items
@@ -236,7 +276,7 @@ class Scene:
             return None
         return np.min([b[0] for b in boxes], 0), np.max([b[1] for b in boxes], 0)
 
-    def ensure_camera(self):
+    def ensure_camera(self) -> None:
         """Frame new content. The first content is always framed. After a clear, a mesh of the same size in about the same
         place keeps the user's view (browsing through similar shapes), anything else is re-framed (like Mayavi's reset)."""
         if not self.needs_fit:
@@ -256,14 +296,14 @@ class Scene:
         self.camera_fitted = True
         self.needs_fit = False
 
-    def fit_camera(self):
+    def fit_camera(self) -> None:
         box = self.bounds()
         if box is not None:
             self.camera.fit(*box)
             self.camera_fitted = True
             self.needs_fit = False
 
-    def labels(self):
+    def labels(self) -> list[dict[str, Any]]:
         """What the browser draws on top of the frame: [{text, x, y, z, colour, size}] in scene units."""
         out = []
         for item in self.items:
@@ -280,5 +320,5 @@ class Scene:
                     )
         return out
 
-    def n_triangles(self):
+    def n_triangles(self) -> int:
         return int(sum(len(i["trilist"]) for i in self.items if i["kind"] == "mesh"))

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import menpo
 import menpo3d.io as mio
 import numpy as np

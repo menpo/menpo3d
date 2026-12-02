@@ -1,10 +1,20 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
 r"""Closest point on a triangle mesh using only NumPy and SciPy."""
 
 import numpy as np
 from scipy.spatial import cKDTree
 
+if TYPE_CHECKING:
+    from menpo.shape.mesh.base import TriMesh
+    from numpy.typing import NDArray
 
-def closest_points_on_triangles(p, a, b, c):
+
+def closest_points_on_triangles(
+    p: NDArray[Any], a: NDArray[Any], b: NDArray[Any], c: NDArray[Any]
+) -> NDArray[Any]:
     r"""The closest point to each ``p[i]`` on the triangle ``(a[i], b[i], c[i])``.
 
     Follows Ericson, *Real-Time Collision Detection* 5.1.5, vectorised with masks
@@ -21,7 +31,7 @@ def closest_points_on_triangles(p, a, b, c):
     out = np.empty_like(p)
     done = np.zeros(len(p), bool)
 
-    def put(mask, value):
+    def put(mask: NDArray[Any], value: NDArray[Any]) -> None:
         mask = mask & ~done
         out[mask] = value[mask]
         done[mask] = True
@@ -54,7 +64,9 @@ class ClosestPointLocator:
     trilist : ``(n_tris, 3)`` `ndarray`
     """
 
-    def __init__(self, points, trilist, n_nearest=8):
+    def __init__(
+        self, points: NDArray[Any], trilist: NDArray[Any], n_nearest: int = 8
+    ) -> None:
         points = np.asarray(points, dtype=np.float64)
         trilist = np.asarray(trilist)
         self.a, self.b, self.c = (points[trilist[:, i]] for i in range(3))
@@ -67,12 +79,12 @@ class ClosestPointLocator:
         self.tree = cKDTree(centroids)
 
     @classmethod
-    def from_trimesh(cls, trimesh):
+    def from_trimesh(cls, trimesh: TriMesh) -> ClosestPointLocator:
         if trimesh.n_dims != 3:
             raise ValueError("Closest point queries only work on 3D TriMesh instances")
         return cls(trimesh.points, trimesh.trilist)
 
-    def __call__(self, points):
+    def __call__(self, points: NDArray[Any]) -> tuple[NDArray[Any], NDArray[Any]]:
         r"""Return the nearest points on the mesh and the index of the nearest triangle.
 
         Parameters

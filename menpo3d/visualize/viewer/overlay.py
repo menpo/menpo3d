@@ -3,12 +3,25 @@
 They are part of the picture, so the live stream, the saved still, the native window and ``save_figure`` all show the same.
 """
 
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any
+
 import numpy as np
+from numpy.typing import NDArray
 
-_FONT = None
+if TYPE_CHECKING:
+    from PIL.Image import Image
+    from PIL.ImageDraw import ImageDraw
+    from PIL.ImageFont import FreeTypeFont
+
+    from .scene import Item
+
+_FONT: str | None = None
 
 
-def _font(px):
+def _font(px: float) -> FreeTypeFont:
     global _FONT
     from matplotlib import font_manager
     from PIL import ImageFont
@@ -18,16 +31,16 @@ def _font(px):
     return ImageFont.truetype(_FONT, max(8, int(px)))
 
 
-def _ticks(vmin, vmax, n):
+def _ticks(vmin: float, vmax: float, n: int) -> list[float]:
     return [vmin + (vmax - vmin) * k / (n - 1) for k in range(n)]
 
 
-def _text_size(draw, text, font):
+def _text_size(draw: ImageDraw, text: str, font: FreeTypeFont) -> tuple[float, float]:
     left, top, right, bottom = draw.multiline_textbbox((0, 0), text, font=font)
     return right - left, bottom - top
 
 
-def _draw_text(draw, item, w, h):
+def _draw_text(draw: ImageDraw, item: Item, w: int, h: int) -> None:
     font = _font(item["size"] * h)
     tw, th = _text_size(draw, item["text"], font)
     pad = int(0.012 * h)
@@ -51,7 +64,7 @@ def _draw_text(draw, item, w, h):
     )
 
 
-def _draw_colorbar(image, draw, item, w, h):
+def _draw_colorbar(image: Image, draw: ImageDraw, item: Item, w: int, h: int) -> None:
     from PIL import Image
 
     font = _font(item["label_size"] * h)
@@ -67,7 +80,7 @@ def _draw_colorbar(image, draw, item, w, h):
         y0 = (h - length) // 2 + title_h // 2
         ramp = item["lut"][np.linspace(255, 0, length).astype(int)][:, None, :]
         ramp = np.repeat(ramp, thick, axis=1)
-        image.paste(Image.fromarray(ramp), (x0, y0))
+        image.paste(Image.fromarray(ramp), (int(x0), int(y0)))
         box = (x0, y0, x0 + thick - 1, y0 + length - 1)
     else:
         x0 = (w - length) // 2
@@ -78,7 +91,7 @@ def _draw_colorbar(image, draw, item, w, h):
         )
         ramp = item["lut"][np.linspace(0, 255, length).astype(int)][None, :, :]
         ramp = np.repeat(ramp, thick, axis=0)
-        image.paste(Image.fromarray(ramp), (x0, y0))
+        image.paste(Image.fromarray(ramp), (int(x0), int(y0)))
         box = (x0, y0, x0 + length - 1, y0 + thick - 1)
     colour = tuple(int(255 * c) for c in item["colour"])
     draw.rectangle(box, outline=colour)
@@ -108,7 +121,7 @@ def _draw_colorbar(image, draw, item, w, h):
         )
 
 
-def draw_overlays(rgb, items):
+def draw_overlays(rgb: NDArray[Any], items: Sequence[Item]) -> NDArray[Any]:
     """A copy of ``rgb`` (h, w, 3 uint8) with the overlay items drawn on it; ``rgb`` itself when there are none."""
     from PIL import Image, ImageDraw
 

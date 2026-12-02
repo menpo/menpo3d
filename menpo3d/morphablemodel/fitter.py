@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Any, cast, overload, TYPE_CHECKING
+
 import copy
 
 import numpy as np
@@ -9,8 +13,21 @@ import menpo3d.checks as checks
 from menpo3d.camera import PerspectiveCamera, OrthographicCamera
 
 from .algorithm import SimultaneousForwardAdditive
-from .result import MMResult
+from .result import MMAlgorithmResult, MMResult
 from .shapemodel import ShapeModel
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from menpo.model.pca import PCAModel, PCAVectorModel
+    from menpo.image.base import Image
+    from menpo.shape.mesh.base import TriMesh
+    from menpo.shape.pointcloud import PointCloud
+    from menpo.transform.homogeneous.affine import Affine
+    from numpy.typing import NDArray
+    from menpo3d.morphablemodel.algorithm.lk import LucasKanade
+    from menpo3d.morphablemodel.base import MorphableModel
+    from menpo3d.morphablemodel.multilinear_model import MultilinearModel
+    from .algorithm.lk import MMMesh
 
 
 class MMFitter(object):
@@ -27,7 +44,12 @@ class MMFitter(object):
         The camera class to use.
     """
 
-    def __init__(self, mm, algorithms, camera_cls):
+    def __init__(
+        self,
+        mm: MorphableModel,
+        algorithms: Sequence[LucasKanade],
+        camera_cls: type[OrthographicCamera],
+    ) -> None:
         # Assign model and algorithms
         self._model = mm
         self.algorithms = algorithms
@@ -35,7 +57,7 @@ class MMFitter(object):
         self.camera_cls = camera_cls
 
     @property
-    def mm(self):
+    def mm(self) -> MorphableModel:
         r"""
         The trained Morphable Model.
 
@@ -44,7 +66,7 @@ class MMFitter(object):
         return self._model
 
     @property
-    def holistic_features(self):
+    def holistic_features(self) -> Callable[[Image], Image]:
         r"""
         The features that are extracted from the input image.
 
@@ -53,7 +75,7 @@ class MMFitter(object):
         return self.mm.holistic_features
 
     @property
-    def diagonal(self):
+    def diagonal(self) -> int | None:
         r"""
         The diagonal used to rescale the image.
 
@@ -61,7 +83,9 @@ class MMFitter(object):
         """
         return self.mm.diagonal
 
-    def _prepare_image(self, image, initial_shape):
+    def _prepare_image(
+        self, image: Image, initial_shape: PointCloud
+    ) -> tuple[Image, PointCloud, Affine]:
         r"""
         Function the performs pre-processing on the image to be fitted. This
         involves the following steps:
@@ -119,7 +143,7 @@ class MMFitter(object):
 
         return feature_image, new_initial_shape, affine_transform
 
-    def _align_mean_shape_with_bbox(self, bbox):
+    def _align_mean_shape_with_bbox(self, bbox: PointCloud) -> PointCloud:
         # Convert 3D landmarks to 2D by removing the Z axis
         template_shape = PointCloud(self.mm.landmarks.points[:, [1, 0]])
 
@@ -135,55 +159,55 @@ class MMFitter(object):
 
     def _fit(
         self,
-        image,
-        camera,
-        instance=None,
-        gt_mesh=None,
-        max_iters=50,
-        camera_update=False,
-        focal_length_update=False,
-        reconstruction_weight=1.0,
-        shape_prior_weight=None,
-        texture_prior_weight=None,
-        landmarks_prior_weight=None,
-        landmarks=None,
-        return_costs=False,
-    ):
+        image: Image,
+        camera: OrthographicCamera,
+        instance: MMMesh | None = None,
+        gt_mesh: TriMesh | None = None,
+        max_iters: int | list[int] = 50,
+        camera_update: bool = False,
+        focal_length_update: bool = False,
+        reconstruction_weight: float | None = 1.0,
+        shape_prior_weight: float | None = None,
+        texture_prior_weight: float | None = None,
+        landmarks_prior_weight: float | None = None,
+        landmarks: PointCloud | None = None,
+        return_costs: bool = False,
+    ) -> list[MMAlgorithmResult]:
         # Check provided instance
         if instance is None:
             instance = self.mm.instance()
 
         # Check arguments
-        max_iters = checks.check_max_iters(max_iters, self.n_scales)
-        reconstruction_weight = checks.check_multi_scale_param(
+        max_iters_per_scale = checks.check_max_iters(max_iters, self.n_scales)
+        reconstruction_weights = checks.check_multi_scale_param(
             self.n_scales,
             (float, int, None),
             "reconstruction_prior_weight",
             reconstruction_weight,
         )
-        shape_prior_weight = checks.check_multi_scale_param(
+        shape_prior_weights = checks.check_multi_scale_param(
             self.n_scales, (float, int, None), "shape_prior_weight", shape_prior_weight
         )
-        texture_prior_weight = checks.check_multi_scale_param(
+        texture_prior_weights = checks.check_multi_scale_param(
             self.n_scales,
             (float, int, None),
             "texture_prior_weight",
             texture_prior_weight,
         )
-        landmarks_prior_weight = checks.check_multi_scale_param(
+        landmarks_prior_weights = checks.check_multi_scale_param(
             self.n_scales,
             (float, int, None),
             "landmarks_prior_weight",
             landmarks_prior_weight,
         )
         for i in range(self.n_scales):
-            if reconstruction_weight[i] is None and landmarks_prior_weight[i] is None:
-                reconstruction_weight[i] = 1.0
-            if reconstruction_weight[i] is None:
-                texture_prior_weight[i] = None
+            if reconstruction_weights[i] is None and landmarks_prior_weights[i] is None:
+                reconstruction_weights[i] = 1.0
+            if reconstruction_weights[i] is None:
+                texture_prior_weights[i] = None
 
         # Initialize list of algorithm results
-        algorithm_results = []
+        algorithm_results: list[MMAlgorithmResult] = []
 
         # Main loop at each scale level
         for i in range(self.n_scales):
@@ -193,19 +217,21 @@ class MMFitter(object):
                 instance,
                 camera,
                 gt_mesh=gt_mesh,
-                max_iters=max_iters[i],
+                max_iters=max_iters_per_scale[i],
                 camera_update=camera_update,
                 focal_length_update=focal_length_update,
-                reconstruction_weight=reconstruction_weight[i],
-                shape_prior_weight=shape_prior_weight[i],
-                texture_prior_weight=texture_prior_weight[i],
-                landmarks_prior_weight=landmarks_prior_weight[i],
+                reconstruction_weight=reconstruction_weights[i],
+                shape_prior_weight=shape_prior_weights[i],
+                texture_prior_weight=texture_prior_weights[i],
+                landmarks_prior_weight=landmarks_prior_weights[i],
                 landmarks=landmarks,
                 return_costs=return_costs,
             )
 
             # Get current instance
-            instance = algorithm_result.final_mesh
+            instance = cast(
+                "MMMesh", algorithm_result.final_mesh
+            )  # a mesh of the model
             camera = algorithm_result.final_camera_transform
 
             # Add algorithm result to the list
@@ -215,17 +241,17 @@ class MMFitter(object):
 
     def fit_from_camera(
         self,
-        image,
-        camera,
-        instance=None,
-        gt_mesh=None,
-        max_iters=50,
-        camera_update=False,
-        focal_length_update=False,
-        shape_prior_weight=1.0,
-        texture_prior_weight=1.0,
-        return_costs=False,
-    ):
+        image: Image,
+        camera: OrthographicCamera,
+        instance: MMMesh | None = None,
+        gt_mesh: TriMesh | None = None,
+        max_iters: int | list[int] = 50,
+        camera_update: bool = False,
+        focal_length_update: bool = False,
+        shape_prior_weight: float | None = 1.0,
+        texture_prior_weight: float | None = 1.0,
+        return_costs: bool = False,
+    ) -> MMResult:
         # Execute multi-scale fitting
         algorithm_results = self._fit(
             image,
@@ -253,18 +279,18 @@ class MMFitter(object):
 
     def fit_from_bb(
         self,
-        image,
-        initial_bb,
-        gt_mesh=None,
-        max_iters=50,
-        camera_update=False,
-        focal_length_update=False,
-        reconstruction_weight=1.0,
-        shape_prior_weight=1.0,
-        texture_prior_weight=1.0,
-        return_costs=False,
-        distortion_coeffs=None,
-    ):
+        image: Image,
+        initial_bb: PointCloud,
+        gt_mesh: TriMesh | None = None,
+        max_iters: int | list[int] = 50,
+        camera_update: bool = False,
+        focal_length_update: bool = False,
+        reconstruction_weight: float | None = 1.0,
+        shape_prior_weight: float | None = 1.0,
+        texture_prior_weight: float | None = 1.0,
+        return_costs: bool = False,
+        distortion_coeffs: NDArray[Any] | None = None,
+    ) -> MMResult:
         initial_shape = self._align_mean_shape_with_bbox(initial_bb)
         return self.fit_from_shape(
             image=image,
@@ -284,20 +310,20 @@ class MMFitter(object):
 
     def fit_from_shape(
         self,
-        image,
-        initial_shape,
-        gt_mesh=None,
-        max_iters=50,
-        camera_update=True,
-        focal_length_update=False,
-        reconstruction_weight=1.0,
-        shape_prior_weight=1.0,
-        texture_prior_weight=1.0,
-        landmarks_prior_weight=1.0,
-        return_costs=False,
-        distortion_coeffs=None,
-        init_shape_params_from_lms=False,
-    ):
+        image: Image,
+        initial_shape: PointCloud,
+        gt_mesh: TriMesh | None = None,
+        max_iters: int | list[int] = 50,
+        camera_update: bool = True,
+        focal_length_update: bool = False,
+        reconstruction_weight: float | None = 1.0,
+        shape_prior_weight: float | None = 1.0,
+        texture_prior_weight: float | None = 1.0,
+        landmarks_prior_weight: float | None = 1.0,
+        return_costs: bool = False,
+        distortion_coeffs: NDArray[Any] | None = None,
+        init_shape_params_from_lms: bool = False,
+    ) -> MMResult:
         # Check that the provided initial shape has the same number of points
         # as the landmarks of the model
         if initial_shape.n_points != self.mm.landmarks.n_points:
@@ -324,7 +350,8 @@ class MMFitter(object):
         if init_shape_params_from_lms:
             # Wrap the shape model in a container that allows us to mask the
             # PCA basis spatially
-            sm = ShapeModel(self.mm.shape_model)
+            # ShapeModel wraps a PCAModel (it masks its _components)
+            sm = ShapeModel(cast("PCAModel", self.mm.shape_model))
             # Only keep the landmark points in the basis
             sm_lms_3d = sm.mask_points(self.mm.model_landmarks_index)
 
@@ -362,7 +389,13 @@ class MMFitter(object):
             gt_mesh=gt_mesh,
         )
 
-    def _fitter_result(self, image, algorithm_results, affine_transform, gt_mesh=None):
+    def _fitter_result(
+        self,
+        image: Image,
+        algorithm_results: Sequence[MMAlgorithmResult],
+        affine_transform: Affine,
+        gt_mesh: TriMesh | None = None,
+    ) -> MMResult:
         return MMResult(
             algorithm_results,
             [affine_transform] * self.n_scales,
@@ -376,17 +409,17 @@ class MMFitter(object):
 class LucasKanadeMMFitter(MMFitter):
     def __init__(
         self,
-        mm,
-        lk_algorithm_cls=SimultaneousForwardAdditive,
-        n_scales=1,
-        n_shape=1.0,
-        n_texture=1.0,
-        n_samples=1000,
-        camera_cls=PerspectiveCamera,
-    ):
+        mm: MorphableModel,
+        lk_algorithm_cls: type[LucasKanade] = SimultaneousForwardAdditive,
+        n_scales: int = 1,
+        n_shape: int | float | list[int | float] = 1.0,
+        n_texture: int | float | list[int | float] = 1.0,
+        n_samples: int | list[int] = 1000,
+        camera_cls: type[OrthographicCamera] = PerspectiveCamera,
+    ) -> None:
         # Check parameters
-        n_shape = checks.check_multi_scale_param(n_scales, (int,), "n_shape", n_shape)
-        n_texture = checks.check_multi_scale_param(
+        n_shapes = checks.check_multi_scale_param(n_scales, (int,), "n_shape", n_shape)
+        n_textures = checks.check_multi_scale_param(
             n_scales, (int,), "n_texture", n_texture
         )
         self.n_samples = checks.check_multi_scale_param(
@@ -404,7 +437,7 @@ class LucasKanadeMMFitter(MMFitter):
         for i in range(n_scales):
             # each scale works on its own trimmed copy (it shares the memory of
             # the models of mm, which it leaves as they are)
-            mm_scale = trimmed_copy(mm, n_shape=n_shape[i], n_texture=n_texture[i])
+            mm_scale = trimmed_copy(mm, n_shape=n_shapes[i], n_texture=n_textures[i])
             algorithms.append(lk_algorithm_cls(mm_scale, self.n_samples[i]))
 
         # Call superclass
@@ -412,20 +445,20 @@ class LucasKanadeMMFitter(MMFitter):
             mm=mm, algorithms=algorithms, camera_cls=camera_cls
         )
 
-    def __str__(self):
-        scales_info = []
+    def __str__(self) -> str:
+        scales_lines = []
         lvl_str_tmplt = r"""   - Scale {}
      - {} active shape components
      - {} active texture components"""
         for k in range(self.n_scales):
-            scales_info.append(
+            scales_lines.append(
                 lvl_str_tmplt.format(
                     k,
                     self.algorithms[k].model.shape_model.n_components,
                     self.algorithms[k].model.texture_model.n_components,
                 )
             )
-        scales_info = "\n".join(scales_info)
+        scales_info = "\n".join(scales_lines)
 
         cls_str = r"""{class_title}
  - {scales} scales
@@ -438,7 +471,11 @@ class LucasKanadeMMFitter(MMFitter):
         return self.mm.__str__() + cls_str
 
 
-def trimmed_copy(mm, n_shape=None, n_texture=None):
+def trimmed_copy(
+    mm: MorphableModel,
+    n_shape: int | float | None = None,
+    n_texture: int | float | None = None,
+) -> MorphableModel:
     r"""
     Returns a copy of a morphable model whose shape and texture models are
     trimmed to ``n_shape`` and ``n_texture`` components: they share the
@@ -469,7 +506,26 @@ def trimmed_copy(mm, n_shape=None, n_texture=None):
     return new
 
 
-def _trimmed(model, n_components):
+@overload
+def _trimmed(
+    model: MultilinearModel, n_components: str | float | None
+) -> MultilinearModel: ...
+
+
+@overload
+def _trimmed(model: PCAModel, n_components: str | float | None) -> PCAModel: ...
+
+
+@overload
+def _trimmed(
+    model: PCAVectorModel, n_components: str | float | None
+) -> PCAVectorModel: ...
+
+
+def _trimmed(
+    model: PCAModel | PCAVectorModel | MultilinearModel,
+    n_components: str | float | None,
+) -> PCAModel | PCAVectorModel | MultilinearModel:
     if n_components is None:
         return model.trim_components(model.n_components)
     if type(n_components) is int or type(n_components) is float:

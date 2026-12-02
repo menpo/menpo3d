@@ -1,5 +1,7 @@
 """Drawing needs an OpenGL context: skipped where there is none (a CI box without Mesa llvmpipe, say)."""
 
+from __future__ import annotations
+
 import numpy as np
 import pytest
 
@@ -22,7 +24,7 @@ def bunny():
     return m3io.import_builtin_asset.bunny_obj()
 
 
-def draw(worker, scene, w=200, h=200):
+def draw(worker, scene, w: int = 200, h: int = 200):
     scene.ensure_camera()
     return worker.render(scene, scene.camera, w, h)
 
@@ -31,7 +33,7 @@ def covered(rgb, background=(255, 255, 255)):
     return (np.abs(rgb.astype(int) - background).sum(2) > 12).mean()
 
 
-def test_a_surface_fills_part_of_the_frame_in_its_colour(worker, bunny):
+def test_a_surface_fills_part_of_the_frame_in_its_colour(worker, bunny) -> None:
     scene = Scene()
     scene.add_mesh(bunny.points, bunny.trilist, colour=(1, 0, 0))
     rgb, _ = draw(worker, scene)
@@ -44,7 +46,7 @@ def covered_mask(rgb):
     return np.abs(rgb.astype(int) - 255).sum(2) > 12
 
 
-def test_the_same_scene_draws_the_same_pixels_twice(worker, bunny):
+def test_the_same_scene_draws_the_same_pixels_twice(worker, bunny) -> None:
     scene = Scene()
     scene.add_mesh(bunny.points, bunny.trilist)
     a, b = draw(worker, scene)[0].astype(int), draw(worker, scene)[0].astype(int)
@@ -53,7 +55,7 @@ def test_the_same_scene_draws_the_same_pixels_twice(worker, bunny):
     )  # GPU rasterisation may differ by a level in a few pixels, nothing more
 
 
-def test_wireframe_covers_less_than_a_surface(worker, bunny):
+def test_wireframe_covers_less_than_a_surface(worker, bunny) -> None:
     surface, wire = Scene(), Scene()
     surface.add_mesh(bunny.points, bunny.trilist)
     wire.add_mesh(bunny.points, bunny.trilist, mode="wireframe")
@@ -66,7 +68,7 @@ def test_wireframe_covers_less_than_a_surface(worker, bunny):
     )  # the gaps between the lines show the background
 
 
-def test_alpha_blends_with_the_background(worker, bunny):
+def test_alpha_blends_with_the_background(worker, bunny) -> None:
     solid, glass = Scene(), Scene()
     solid.add_mesh(bunny.points, bunny.trilist, colour=(0, 0, 0))
     glass.add_mesh(bunny.points, bunny.trilist, colour=(0, 0, 0), alpha=0.4)
@@ -75,7 +77,7 @@ def test_alpha_blends_with_the_background(worker, bunny):
     assert b[mask].mean() > a[mask].mean() + 60
 
 
-def test_a_sphere_is_hidden_by_a_surface_in_front_of_it(worker):
+def test_a_sphere_is_hidden_by_a_surface_in_front_of_it(worker) -> None:
     pts = np.array([[-1, -1, 0], [1, -1, 0], [0, 1, 0.0]])
     scene = Scene()
     scene.add_mesh(pts, [[0, 1, 2]], colour=(0, 0, 1))
@@ -95,7 +97,7 @@ def test_a_sphere_is_hidden_by_a_surface_in_front_of_it(worker):
     assert ((rgb2[..., 0] > 150) & (rgb2[..., 2] < 80)).any()
 
 
-def test_vertex_colours_and_textures_are_used(worker, bunny):
+def test_vertex_colours_and_textures_are_used(worker, bunny) -> None:
     scene = Scene()
     scene.add_mesh(
         bunny.points,
@@ -117,7 +119,7 @@ def test_vertex_colours_and_textures_are_used(worker, bunny):
     assert ink[:, 2].mean() > 150 and ink[:, 0].mean() < 40
 
 
-def test_arrows_and_lines_are_drawn(worker):
+def test_arrows_and_lines_are_drawn(worker) -> None:
     pts = np.array([[0, 0, 0], [1, 1, 0.0]])
     arrows, lines = Scene(), Scene()
     arrows.add_vectors(
@@ -130,7 +132,9 @@ def test_arrows_and_lines_are_drawn(worker):
     )
 
 
-def test_pick_hits_the_mesh_and_the_point_reprojects_to_the_pixel(worker, bunny):
+def test_pick_hits_the_mesh_and_the_point_reprojects_to_the_pixel(
+    worker, bunny
+) -> None:
     scene = Scene()
     scene.add_mesh(bunny.points, bunny.trilist)
     _, std = draw(worker, scene)
@@ -147,7 +151,7 @@ def test_pick_hits_the_mesh_and_the_point_reprojects_to_the_pixel(worker, bunny)
     )
 
 
-def test_gpu_buffers_exist_only_while_held(worker, bunny):
+def test_gpu_buffers_exist_only_while_held(worker, bunny) -> None:
     scene = Scene()
     scene.add_mesh(bunny.points, bunny.trilist)
     held = lambda r: scene.id in r.on_gpu()  # noqa: E731
@@ -162,7 +166,7 @@ def test_gpu_buffers_exist_only_while_held(worker, bunny):
     assert not worker.call(held)
 
 
-def test_changing_the_scene_rebuilds_what_is_on_the_gpu(worker, bunny):
+def test_changing_the_scene_rebuilds_what_is_on_the_gpu(worker, bunny) -> None:
     scene = Scene()
     scene.add_mesh(bunny.points, bunny.trilist, colour=(1, 0, 0))
     worker.call(lambda r: r.acquire(scene))
@@ -179,7 +183,9 @@ def test_changing_the_scene_rebuilds_what_is_on_the_gpu(worker, bunny):
         worker.call(lambda r: r.release(scene))
 
 
-def test_different_sizes_do_not_evict_each_other_beyond_the_cache_limit(worker, bunny):
+def test_different_sizes_do_not_evict_each_other_beyond_the_cache_limit(
+    worker, bunny
+) -> None:
     scene = Scene()
     scene.add_mesh(bunny.points, bunny.trilist)
     for size in range(100, 100 + 2 * 12, 2):

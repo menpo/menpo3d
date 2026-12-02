@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
 r"""Split polygons into triangles the way VTK's ``vtkTriangleFilter`` does.
 
 menpo3d's importers used to hand non-triangular meshes to VTK, so existing datasets
@@ -14,11 +18,18 @@ import warnings
 
 import numpy as np
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from numpy.typing import ArrayLike, NDArray
+
+_Vec3 = tuple[float, float, float]
+_Triangle = tuple[int, int, int]
+
 _TOLERANCE = 1.0e-06  # vtkPolygon::Tolerance
 _EPSILON = sys.float_info.epsilon
 
 
-def _simple_quads(p):
+def _simple_quads(p: NDArray[Any]) -> tuple[NDArray[Any], NDArray[Any]]:
     r"""``vtkPolygon``'s special case for quads, vectorised.
 
     Parameters
@@ -47,14 +58,19 @@ def _simple_quads(p):
     # written as 'not smaller than' like VTK's `if (x < tol2) give up`, so that NaN does not give up
     ok = ~(np.where(use_d1, d1_n2, d2_n2) < tol2)
 
-    def fan(use_d1):
+    def fan(
+        use_d1: NDArray[Any],
+    ) -> tuple[NDArray[Any], NDArray[Any], NDArray[Any], NDArray[Any]]:
         d = np.where(use_d1[:, None], d1, d2)
         v1 = np.where(use_d1[:, None], x1 - x0, x2 - x1)
         v3 = np.where(use_d1[:, None], x3 - x0, x0 - x1)
         return v1, v3, np.cross(v1, d), np.cross(d, v3)
 
     v1, v3, n1, n2 = fan(use_d1)
-    sq = lambda v: (v * v).sum(1)  # noqa: E731
+
+    def sq(v: NDArray[Any]) -> NDArray[Any]:
+        return (v * v).sum(1)
+
     ok &= ~((sq(v1) < tol2) | (sq(v3) < tol2) | (sq(n1) < tol2) | (sq(n2) < tol2))
     normal = n1 + n2
     norm = np.linalg.norm(normal, axis=1)
@@ -82,15 +98,15 @@ def _simple_quads(p):
     return np.where(concave, flipped, use_d1), ok
 
 
-def _sub(a, b):
+def _sub(a: Sequence[float], b: Sequence[float]) -> _Vec3:
     return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
 
 
-def _dot(a, b):
+def _dot(a: Sequence[float], b: Sequence[float]) -> float:
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
 
-def _cross(a, b):
+def _cross(a: Sequence[float], b: Sequence[float]) -> _Vec3:
     return (
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -98,21 +114,21 @@ def _cross(a, b):
     )
 
 
-def _norm(a):
+def _norm(a: Sequence[float]) -> float:
     return math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2])
 
 
 class _PriorityQueue:
     r"""``vtkPriorityQueue``: a binary min-heap whose tie behaviour decides which ear is cut."""
 
-    def __init__(self):
-        self.items = []  # [priority, id]
-        self.location = {}
+    def __init__(self) -> None:
+        self.items: list[list[Any]] = []  # [priority, id]
+        self.location: dict[int, int] = {}
 
-    def __len__(self):
+    def __len__(self) -> int:
         return len(self.items)
 
-    def insert(self, priority, id_):
+    def insert(self, priority: float, id_: int) -> None:
         if self.location.get(id_, -1) != -1:
             return
         self.items.append([priority, id_])
@@ -125,12 +141,12 @@ class _PriorityQueue:
             self._swap(i, parent)
             i = parent
 
-    def _swap(self, i, j):
+    def _swap(self, i: int, j: int) -> None:
         a, b = self.items[i], self.items[j]
         self.items[i], self.items[j] = b, a
         self.location[b[1]], self.location[a[1]] = i, j
 
-    def pop(self, location=0):
+    def pop(self, location: int = 0) -> int:
         items = self.items
         id_ = items[location][1]
         last = len(items) - 1
@@ -165,13 +181,19 @@ class _PriorityQueue:
                 break
         return id_
 
-    def delete(self, id_):
+    def delete(self, id_: int) -> None:
         location = self.location.get(id_, -1)
         if location != -1:
             self.pop(location)
 
 
-def _lines_intersect(a1, a2, b1, b2, tolerance):
+def _lines_intersect(
+    a1: Sequence[float],
+    a2: Sequence[float],
+    b1: Sequence[float],
+    b2: Sequence[float],
+    tolerance: float,
+) -> bool:
     r"""``vtkLine::Intersection`` with ``AbsoluteFuzzy`` tolerance, as a boolean."""
     a21, b21, b1a1 = _sub(a2, a1), _sub(b2, b1), _sub(b1, a1)
     a00, a01 = _dot(a21, a21), -_dot(a21, b21)
@@ -221,7 +243,7 @@ def _lines_intersect(a1, a2, b1, b2, tolerance):
     return False
 
 
-def _earcut(points):
+def _earcut(points: NDArray[Any]) -> tuple[list[_Triangle], bool]:
     r"""Ear clipping of one polygon, ported from ``vtkPolygon::EarCutTriangulation``.
 
     Returns ``(triangles, success)``: a list of local index triples (VTK keeps the ones
@@ -230,7 +252,7 @@ def _earcut(points):
     n = len(points)
     if n < 3:
         return [], False
-    pts = [tuple(float(c) for c in p) for p in points]
+    pts: list[_Vec3] = [(float(p[0]), float(p[1]), float(p[2])) for p in points]
     lo = [min(p[k] for p in pts) for k in range(3)]
     hi = [max(p[k] for p in pts) for k in range(3)]
     tol = _TOLERANCE * _norm(_sub(hi, lo))
@@ -265,9 +287,9 @@ def _earcut(points):
         return [], False
     normal = (normal[0] / length, normal[1] / length, normal[2] / length)
 
-    measures = {}
+    measures: dict[int, float] = {}
 
-    def measure(v):
+    def measure(v: int) -> float:
         x, a, b = pts[v], pts[prv[v]], pts[nxt[v]]
         v1, v2, v3 = _sub(x, a), _sub(b, x), _sub(a, b)
         area = _dot(_cross(v1, v2), normal)
@@ -286,7 +308,7 @@ def _earcut(points):
         order[k] = v
         v = nxt[v]
 
-    def can_remove(v):
+    def can_remove(v: int) -> bool:
         if count <= 3:
             return True
         p, q = prv[v], nxt[v]
@@ -316,7 +338,7 @@ def _earcut(points):
         if m > 0.0:
             queue.insert(m, v)
         v = nxt[v]
-    triangles = []
+    triangles: list[_Triangle] = []
     while count > 2 and len(queue) > 0:
         v = queue.pop()
         if not can_remove(v):
@@ -339,7 +361,7 @@ def _earcut(points):
     return triangles, count <= 2
 
 
-def _quad_fallback(points):
+def _quad_fallback(points: NDArray[Any]) -> list[_Triangle]:
     r"""What VTK ends up with when the ear cut of a quad fails.
 
     ``vtkPolygon`` hands the quad to ``vtkQuad``, which should pick the shorter diagonal, but
@@ -349,7 +371,7 @@ def _quad_fallback(points):
     return [(0, 1, 2), (0, 2, 3)]
 
 
-def _kept(n_out, n_found):
+def _kept(n_out: NDArray[Any], n_found: NDArray[Any]) -> NDArray[Any] | None:
     r"""Rows of the output to keep when some polygons produced fewer triangles than expected."""
     if np.array_equal(n_out, n_found):
         return None
@@ -360,7 +382,12 @@ def _kept(n_out, n_found):
     return keep
 
 
-def triangulate_polygons(points, counts, connectivity, warn=True):
+def triangulate_polygons(
+    points: NDArray[Any],
+    counts: ArrayLike,
+    connectivity: ArrayLike,
+    warn: bool = True,
+) -> NDArray[Any]:
     r"""Triangulate polygons exactly as VTK would have.
 
     Parameters

@@ -1,6 +1,15 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
 import numpy as np
 from menpo.transform import Transform, Translation
 from .math import radial_fit
+
+if TYPE_CHECKING:
+    from numpy.typing import NDArray
+    from menpo.shape.pointcloud import PointCloud
+    from menpo.transform.base import ComposableTransform
 
 
 class CylindricalUnwrap(Transform):
@@ -35,10 +44,10 @@ class CylindricalUnwrap(Transform):
 
     """
 
-    def __init__(self, radius):
+    def __init__(self, radius: float) -> None:
         self.radius = radius
 
-    def _apply(self, x, **kwargs):
+    def _apply(self, x: NDArray[Any], **kwargs: Any) -> NDArray[Any]:
         cy_coords = np.zeros_like(x)
         depth = np.sqrt(x[:, 0] ** 2 + x[:, 2] ** 2) - self.radius
         theta = np.arctan2(x[:, 0], x[:, 2])
@@ -49,7 +58,7 @@ class CylindricalUnwrap(Transform):
         return cy_coords
 
 
-def optimal_cylindrical_unwrap(points):
+def optimal_cylindrical_unwrap(points: PointCloud) -> ComposableTransform:
     r"""
     Returns a :map:`TransformChain` of
     [:map:`Translation`, :map:`CylindricalUnwrap`]

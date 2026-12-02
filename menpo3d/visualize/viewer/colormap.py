@@ -1,11 +1,18 @@
 """Scalars to colours: the baseline for anything coloured by a value (heat maps, errors, curvature)."""
 
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
 import numpy as np
+from matplotlib.colors import Colormap
+from numpy.typing import ArrayLike, NDArray
 
 NAN_COLOUR = (0.6, 0.6, 0.6)
 
 
-def get_cmap(cmap):
+def get_cmap(cmap: str | Colormap) -> Colormap:
     """A matplotlib colormap from its name (or the colormap itself)."""
     from matplotlib import colormaps
 
@@ -17,7 +24,12 @@ def get_cmap(cmap):
         raise ValueError(f"unknown colormap {cmap!r}") from None
 
 
-def scalars_to_colours(values, cmap="jet", vmin=None, vmax=None):
+def scalars_to_colours(
+    values: ArrayLike,
+    cmap: str | Colormap = "jet",
+    vmin: float | None = None,
+    vmax: float | None = None,
+) -> tuple[NDArray[np.float32], float, float]:
     """Per-value RGB (n, 3) float32 in 0..1, plus the range used. NaN values are grey; a constant array maps to the middle."""
     values = np.asarray(values, dtype=float).ravel()
     finite = np.isfinite(values)
@@ -31,13 +43,15 @@ def scalars_to_colours(values, cmap="jet", vmin=None, vmax=None):
     return rgb.astype("f4"), lo, hi
 
 
-def statistics_lines(values, names=("mean", "std", "max")):
+def statistics_lines(
+    values: ArrayLike, names: Sequence[str] = ("mean", "std", "max")
+) -> list[str]:
     """['mean 0.12', 'std 0.03', 'max 0.40'] over the finite values: the text that goes with a colour bar."""
     values = np.asarray(values, dtype=float)
     values = values[np.isfinite(values)]
     if not len(values):
         return []
-    fns = dict(
+    fns: dict[str, Any] = dict(
         mean=np.mean,
         std=np.std,
         min=np.min,

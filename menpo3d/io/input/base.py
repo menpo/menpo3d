@@ -1,3 +1,7 @@
+from __future__ import annotations
+
+from typing import Any, Literal, TYPE_CHECKING, cast, overload
+
 import warnings
 from functools import partial
 
@@ -18,15 +22,23 @@ from menpo.io.input import same_name, image_paths
 from menpo3d.base import menpo3d_src_dir_path
 from .extensions import mesh_types, mesh_landmark_types, lsfm_types
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Iterator
+    from pathlib import Path
+    from menpo.base import LazyList
+    from menpo.io.types import ImageLandmarkResolver
+    from menpo.model.pca import PCAModel
+    from menpo.shape import PointCloud, TriMesh
 
-def mesh_paths(pattern):
+
+def mesh_paths(pattern: Path | str) -> Iterator[Path]:
     r"""
     Return mesh filepaths that Menpo3d can import that match the glob pattern.
     """
     return glob_with_suffix(pattern, mesh_types)
 
 
-def landmark_file_paths(pattern):
+def landmark_file_paths(pattern: Path | str) -> Iterator[Path]:
     r"""
     Return landmark file filepaths that Menpo3d can import that match the glob
     pattern.
@@ -34,7 +46,9 @@ def landmark_file_paths(pattern):
     return glob_with_suffix(pattern, mesh_landmark_types)
 
 
-def same_name_texture(path, paths_callable=image_paths):
+def same_name_texture(
+    path: Path, paths_callable: Callable[..., Iterable[Path]] = image_paths
+) -> Path | None:
     r"""
     Default image texture resolver. Returns **the lexicographically
     sorted first** texture found to have the same stem as the asset. A warning
@@ -74,8 +88,10 @@ register_landmark_importer = partial_doc(_register_importer, mesh_landmark_types
 
 
 def import_mesh(
-    filepath, landmark_resolver=same_name_landmark, texture_resolver=same_name_texture
-):
+    filepath: Path | str,
+    landmark_resolver: ImageLandmarkResolver | None = same_name_landmark,
+    texture_resolver: Callable[[Path], Path | None] | None = same_name_texture,
+) -> TriMesh:
     r"""Single mesh (and associated landmarks and texture) importer.
 
     Iff an mesh file is found at `filepath`, returns a :map:`TriMesh`
@@ -101,25 +117,60 @@ def import_mesh(
         An instantiated :map:`TriMesh` (or subclass thereof)
     """
     kwargs = {"texture_resolver": texture_resolver}
-    return _import(
-        filepath,
-        mesh_types,
-        landmark_resolver=landmark_resolver,
-        landmark_ext_map=mesh_landmark_types,
-        landmark_attach_func=_import_object_attach_landmarks,
-        importer_kwargs=kwargs,
+    # the importers of mesh_types all return a TriMesh (or subclass)
+    return cast(
+        "TriMesh",
+        _import(
+            filepath,
+            mesh_types,
+            landmark_resolver=landmark_resolver,
+            landmark_ext_map=mesh_landmark_types,
+            landmark_attach_func=_import_object_attach_landmarks,
+            importer_kwargs=kwargs,
+        ),
     )
 
 
+@overload
 def import_meshes(
-    pattern,
-    max_meshes=None,
-    shuffle=False,
-    landmark_resolver=same_name,
-    textures=True,
-    as_generator=False,
-    verbose=False,
-):
+    pattern: Path | str,
+    max_meshes: int | None = None,
+    shuffle: bool = False,
+    landmark_resolver: ImageLandmarkResolver | None = same_name,
+    textures: bool = True,
+    as_generator: Literal[False] = False,
+    verbose: bool = False,
+) -> LazyList[TriMesh]: ...
+@overload
+def import_meshes(
+    pattern: Path | str,
+    max_meshes: int | None = None,
+    shuffle: bool = False,
+    landmark_resolver: ImageLandmarkResolver | None = same_name,
+    textures: bool = True,
+    *,
+    as_generator: Literal[True],
+    verbose: bool = False,
+) -> Iterator[TriMesh]: ...
+@overload
+def import_meshes(
+    pattern: Path | str,
+    max_meshes: int | None = None,
+    shuffle: bool = False,
+    landmark_resolver: ImageLandmarkResolver | None = same_name,
+    textures: bool = True,
+    as_generator: bool = False,
+    verbose: bool = False,
+) -> LazyList[TriMesh] | Iterator[TriMesh]: ...
+def import_meshes(
+    pattern: Path | str,
+    max_meshes: int | None = None,
+    shuffle: bool = False,
+    landmark_resolver: ImageLandmarkResolver | None = same_name,
+    textures: bool = True,
+    as_generator: bool = False,
+    verbose: bool = False,
+) -> LazyList[TriMesh] | Iterator[TriMesh]:
     r"""Multiple mesh importer.
 
     Makes it's best effort to import and attach relevant related
@@ -184,7 +235,10 @@ def import_meshes(
     )
 
 
-def import_landmark_file(filepath, landmark_resolver=same_name):
+def import_landmark_file(
+    filepath: Path | str,
+    landmark_resolver: ImageLandmarkResolver | None = same_name,
+) -> dict[str, PointCloud]:
     r"""Single landmark group importer.
 
     Iff an landmark file is found at `filepath`, returns a :map:`LandmarkGroup`
@@ -201,12 +255,45 @@ def import_landmark_file(filepath, landmark_resolver=same_name):
         The :map:`LandmarkGroup` that the file format represents.
 
     """
-    return _import(filepath, mesh_landmark_types, landmark_resolver=landmark_resolver)
+    # the importers of mesh_landmark_types return the landmark groups of the file
+    return cast(
+        "dict[str, PointCloud]",
+        _import(filepath, mesh_landmark_types, landmark_resolver=landmark_resolver),
+    )
 
 
+@overload
 def import_landmark_files(
-    pattern, max_landmarks=None, shuffle=False, as_generator=False, verbose=False
-):
+    pattern: Path | str,
+    max_landmarks: int | None = None,
+    shuffle: bool = False,
+    as_generator: Literal[False] = False,
+    verbose: bool = False,
+) -> LazyList[dict[str, PointCloud]]: ...
+@overload
+def import_landmark_files(
+    pattern: Path | str,
+    max_landmarks: int | None = None,
+    shuffle: bool = False,
+    *,
+    as_generator: Literal[True],
+    verbose: bool = False,
+) -> Iterator[dict[str, PointCloud]]: ...
+@overload
+def import_landmark_files(
+    pattern: Path | str,
+    max_landmarks: int | None = None,
+    shuffle: bool = False,
+    as_generator: bool = False,
+    verbose: bool = False,
+) -> LazyList[dict[str, PointCloud]] | Iterator[dict[str, PointCloud]]: ...
+def import_landmark_files(
+    pattern: Path | str,
+    max_landmarks: int | None = None,
+    shuffle: bool = False,
+    as_generator: bool = False,
+    verbose: bool = False,
+) -> LazyList[dict[str, PointCloud]] | Iterator[dict[str, PointCloud]]:
     r"""Multiple landmark file importer.
 
     Note that this is a function returns a :map:`LazyList`. Therefore, the
@@ -253,7 +340,7 @@ def import_landmark_files(
     )
 
 
-def import_lsfm_model(filepath):
+def import_lsfm_model(filepath: Path | str) -> PCAModel:
     r"""Import a LSFM Morphable Model
 
 
@@ -268,7 +355,8 @@ def import_lsfm_model(filepath):
         The 3DMM contained in the LSFM mat file.
 
     """
-    return _import(filepath, lsfm_types, landmark_resolver=None)
+    # lsfm_model_importer returns the PCAModel of the file
+    return cast("PCAModel", _import(filepath, lsfm_types, landmark_resolver=None))
 
 
 import_builtin_asset = BuiltinAssets(_menpo3d_import_builtin_asset)

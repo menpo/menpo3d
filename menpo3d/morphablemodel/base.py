@@ -1,7 +1,20 @@
+from __future__ import annotations
+
+from typing import Any, cast, Literal, overload, TYPE_CHECKING
+
 import numpy as np
 
 from menpo.base import name_of_callable, Copyable
 from menpo.shape import ColouredTriMesh, TexturedTriMesh, PointCloud
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from menpo.image.base import Image
+    from menpo.image.masked import MaskedImage
+    from menpo.model.pca import PCAModel, PCAVectorModel
+    from menpo.shape.mesh.base import TriMesh
+    from numpy.typing import NDArray
+    from menpo3d.morphablemodel.multilinear_model import MultilinearModel
 
 
 class MorphableModel(Copyable):
@@ -52,8 +65,13 @@ class MorphableModel(Copyable):
     """
 
     def __init__(
-        self, shape_model, texture_model, landmarks, holistic_features, diagonal
-    ):
+        self,
+        shape_model: PCAModel | MultilinearModel,
+        texture_model: PCAModel | PCAVectorModel,
+        landmarks: PointCloud,
+        holistic_features: Callable[[Image], Image],
+        diagonal: int | None,
+    ) -> None:
         self.shape_model = shape_model
         self.texture_model = texture_model
         self.holistic_features = holistic_features
@@ -63,30 +81,73 @@ class MorphableModel(Copyable):
             self.model_landmarks_index,
             self.landmarks,
         ) = find_correspondences_between_shapes(
-            landmarks, self.shape_model.mean(), return_pointcloud=True
+            landmarks, self._shape_mean(), return_pointcloud=True
         )
 
+    def _shape_mean(self) -> TriMesh:
+        # the shape model is a model of trimeshes (see the class docstring); menpo
+        # types the instances of its PCA models as Vectorizable
+        return cast("TriMesh", self.shape_model.mean())
+
+    def _shape_instance(self, weights: NDArray[Any] | list[float]) -> TriMesh:
+        # as _shape_mean
+        return cast("TriMesh", self.shape_model.instance(weights))
+
     @property
-    def n_vertices(self):
+    def _shape_template(self) -> TriMesh:
+        # as _shape_mean
+        return cast("TriMesh", self.shape_model.template_instance)
+
+    @property
+    def n_vertices(self) -> int:
         """
         Returns the number of vertices of the shape model's trimesh.
 
         :type: `int`
         """
-        return self.shape_model.template_instance.n_points
+        return self._shape_template.n_points
 
     @property
-    def n_triangles(self):
+    def n_triangles(self) -> int:
         """
         Returns the number of triangles of the shape model's trimesh.
 
         :type: `int`
         """
-        return self.shape_model.template_instance.n_tris
+        return self._shape_template.n_tris
+
+    @property
+    def _str_title(self) -> str:
+        raise NotImplementedError
+
+    @property
+    def n_channels(self) -> int:
+        raise NotImplementedError
+
+    def _instance(
+        self,
+        shape_instance: TriMesh,
+        texture_instance: Any,
+        landmark_group: str,
+    ) -> ColouredTriMesh | TexturedTriMesh:
+        # texture_instance is a vector or an image, depending on the subclass
+        raise NotImplementedError
+
+    def sample_texture_model(
+        self, bcoords: NDArray[Any], tri_indices: NDArray[Any]
+    ) -> NDArray[Any]:
+        raise NotImplementedError
+
+    def project_instance_on_texture_model(self, instance: Any) -> NDArray[Any]:
+        # a ColouredTriMesh or a TexturedTriMesh, as the subclass builds
+        raise NotImplementedError
 
     def instance(
-        self, shape_weights=None, texture_weights=None, landmark_group="landmarks"
-    ):
+        self,
+        shape_weights: NDArray[Any] | list[float] | None = None,
+        texture_weights: NDArray[Any] | list[float] | None = None,
+        landmark_group: str = "landmarks",
+    ) -> ColouredTriMesh | TexturedTriMesh:
         r"""
         Generates a novel Morphable Model instance given a set of shape and
         texture weights. If no weights are provided, then the mean Morphable
@@ -119,13 +180,15 @@ class MorphableModel(Copyable):
             texture_weights = np.zeros(self.texture_model.n_components)
 
         # Generate instance
-        shape_instance = self.shape_model.instance(shape_weights)
+        shape_instance = self._shape_instance(shape_weights)
         texture_instance = self.texture_model.instance(texture_weights)
 
         # Create and return trimesh
         return self._instance(shape_instance, texture_instance, landmark_group)
 
-    def random_instance(self, landmark_group="__landmarks__"):
+    def random_instance(
+        self, landmark_group: str = "__landmarks__"
+    ) -> ColouredTriMesh | TexturedTriMesh:
         r"""
         Generates a random instance of the Morphable Model.
 
@@ -143,13 +206,13 @@ class MorphableModel(Copyable):
         """
         # TODO: this bit of logic should to be transferred down to PCAModel
         shape_weights = np.random.randn(self.shape_model.n_components)
-        shape_instance = self.shape_model.instance(shape_weights)
+        shape_instance = self._shape_instance(shape_weights)
         texture_weights = np.random.randn(self.texture_model.n_components)
         texture_instance = self.texture_model.instance(texture_weights)
 
         return self._instance(shape_instance, texture_instance, landmark_group)
 
-    def __str__(self):
+    def __str__(self) -> str:
         cls_str = r"""{}
  - Shape model class: {}
    - {} vertices, {} triangles
@@ -168,7 +231,7 @@ class MorphableModel(Copyable):
             self.n_vertices,
             self.n_triangles,
             self.shape_model.n_components,
-            name_of_callable(self.shape_model.template_instance),
+            name_of_callable(self._shape_template),
             name_of_callable(self.texture_model),
             self.texture_model.n_components,
             self.diagonal,
@@ -218,12 +281,15 @@ class ColouredMorphableModel(MorphableModel):
         Surveillance, pp. 296-301, 2009.
     """
 
+    # a model of vectors
+    texture_model: PCAVectorModel
+
     @property
-    def _str_title(self):
+    def _str_title(self) -> str:
         return "Coloured Morphable Model"
 
     @property
-    def n_channels(self):
+    def n_channels(self) -> int:
         """
         Returns the number of channels of the texture model.
 
@@ -231,7 +297,12 @@ class ColouredMorphableModel(MorphableModel):
         """
         return int(self.texture_model.n_features / self.n_vertices)
 
-    def _instance(self, shape_instance, texture_instance, landmark_group):
+    def _instance(
+        self,
+        shape_instance: TriMesh,
+        texture_instance: NDArray[Any],
+        landmark_group: str,
+    ) -> ColouredTriMesh:
         # Reshape the texture instance
         texture_instance = texture_instance.reshape([-1, self.n_channels])
 
@@ -249,8 +320,10 @@ class ColouredMorphableModel(MorphableModel):
         # Return trimesh
         return trimesh
 
-    def sample_texture_model(self, bcoords, tri_indices):
-        shape_template = self.shape_model.template_instance
+    def sample_texture_model(
+        self, bcoords: NDArray[Any], tri_indices: NDArray[Any]
+    ) -> NDArray[Any]:
+        shape_template = self._shape_template
         vertex_indices = shape_template.trilist[tri_indices]
 
         t_model = self.texture_model.components.reshape(
@@ -259,7 +332,9 @@ class ColouredMorphableModel(MorphableModel):
         # n: components    s: samples    t: triangle    c: channels
         return np.einsum("nstc, st -> scn", t_model[:, vertex_indices], bcoords)
 
-    def project_instance_on_texture_model(self, instance):
+    def project_instance_on_texture_model(
+        self, instance: ColouredTriMesh
+    ) -> NDArray[Any]:
         return self.texture_model.project(instance.colours.ravel())
 
 
@@ -294,35 +369,47 @@ class TexturedMorphableModel(MorphableModel):
         extracting features.
     """
 
+    # a model of images
+    texture_model: PCAModel
+
     def __init__(
         self,
-        shape_model,
-        texture_model,
-        landmarks,
-        tcoords,
-        holistic_features,
-        diagonal,
-    ):
+        shape_model: PCAModel | MultilinearModel,
+        texture_model: PCAModel,
+        landmarks: PointCloud,
+        tcoords: PointCloud,
+        holistic_features: Callable[[Image], Image],
+        diagonal: int | None,
+    ) -> None:
         super(TexturedMorphableModel, self).__init__(
             shape_model, texture_model, landmarks, holistic_features, diagonal
         )
         self.tcoords = tcoords
-        self.tcoords_pixel_scaled = self.instance().tcoords_pixel_scaled()
+        # this class builds textured meshes
+        self.tcoords_pixel_scaled = cast(
+            "TexturedTriMesh", self.instance()
+        ).tcoords_pixel_scaled()
 
     @property
-    def _str_title(self):
+    def _str_title(self) -> str:
         return "Textured Morphable Model"
 
     @property
-    def n_channels(self):
+    def n_channels(self) -> int:
         """
         Returns the number of channels of the texture model.
 
         :type: `int`
         """
-        return self.texture_model.template_instance.n_channels
+        # the template of the texture model is an image
+        return cast("Image", self.texture_model.template_instance).n_channels
 
-    def _instance(self, shape_instance, texture_instance, landmark_group):
+    def _instance(
+        self,
+        shape_instance: TriMesh,
+        texture_instance: Image,
+        landmark_group: str,
+    ) -> TexturedTriMesh:
         # Create trimesh
 
         # restrict the texture to 0-1
@@ -339,11 +426,14 @@ class TexturedMorphableModel(MorphableModel):
         # Return trimesh
         return trimesh
 
-    def sample_texture_model(self, bcoords, tri_indices):
-        shape_template = self.shape_model.template_instance
+    def sample_texture_model(
+        self, bcoords: NDArray[Any], tri_indices: NDArray[Any]
+    ) -> NDArray[Any]:
+        shape_template = self._shape_template
         texture_template = self.texture_model.template_instance
 
-        sample_points_in_texture = shape_template.barycentric_coordinate_interpolation(
+        # barycentric_coordinate_interpolation is patched onto TriMesh by menpo3d.barycentric
+        sample_points_in_texture = shape_template.barycentric_coordinate_interpolation(  # type: ignore[attr-defined]
             self.tcoords_pixel_scaled.points, bcoords, tri_indices
         )
 
@@ -356,16 +446,37 @@ class TexturedMorphableModel(MorphableModel):
         # TODO shouldn't get out of mask samples here, but we do (hence
         # unmasked). This means for some samples every time in UV space
         # we are getting the wrong point.
-        pca_sample_locations = texture_index_img.as_unmasked().sample(to_index, order=0)
+        # the textures are masked images
+        pca_sample_locations = (
+            cast("MaskedImage", texture_index_img)
+            .as_unmasked()
+            .sample(to_index, order=0)
+        )
 
         x = self.texture_model.components[:, pca_sample_locations]
         return np.swapaxes(x, 0, 2)
 
-    def project_instance_on_texture_model(self, instance):
+    def project_instance_on_texture_model(
+        self, instance: TexturedTriMesh
+    ) -> NDArray[Any]:
         return self.texture_model.project(instance.texture)
 
 
-def find_correspondences_between_shapes(source, target, return_pointcloud=True):
+@overload
+def find_correspondences_between_shapes(
+    source: PointCloud, target: PointCloud, return_pointcloud: Literal[True] = ...
+) -> tuple[NDArray[Any], PointCloud]: ...
+
+
+@overload
+def find_correspondences_between_shapes(
+    source: PointCloud, target: PointCloud, return_pointcloud: Literal[False]
+) -> NDArray[Any]: ...
+
+
+def find_correspondences_between_shapes(
+    source: PointCloud, target: PointCloud, return_pointcloud: bool = True
+) -> tuple[NDArray[Any], PointCloud] | NDArray[Any]:
     """
     It maps the landmarks in the source pointcloud to their corresponding
     indices in the target pointcloud. It optionally returns the source

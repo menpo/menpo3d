@@ -1,3 +1,11 @@
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from menpo.shape.mesh.base import TriMesh
+    from numpy.typing import NDArray
+
 import numpy as np
 import pytest
 
@@ -7,7 +15,7 @@ from menpo.transform import Rotation
 from menpo3d.extractimage import per_vertex_occlusion_accurate
 
 
-def _grid(n, rng, layers=1, gap=0.5):
+def _grid(n, rng, layers: int = 1, gap: float = 0.5):
     """n x n height field(s), jittered so that vertices are shared by several triangles."""
     xs, ys = np.meshgrid(np.arange(n, dtype=float), np.arange(n, dtype=float))
     base = np.stack([xs.ravel(), ys.ravel(), rng.rand(n * n)], axis=1)
@@ -28,7 +36,7 @@ def _grid(n, rng, layers=1, gap=0.5):
     return TriMesh(np.concatenate(points), np.concatenate(trilist))
 
 
-def _reference(mesh):
+def _reference(mesh: TriMesh) -> NDArray[Any]:
     """Independent definition: the plane of each triangle gives z at (x, y); edge functions say whether (x, y) is inside."""
     tol = mesh.mean_edge_length() / 1000
     P, T = mesh.points, mesh.trilist
@@ -56,7 +64,7 @@ def _reference(mesh):
 
 
 @pytest.mark.parametrize("layers", [1, 2, 3])
-def test_occlusion_matches_an_independent_reference(layers):
+def test_occlusion_matches_an_independent_reference(layers) -> None:
     mesh = _grid(8, np.random.RandomState(layers), layers=layers)
     got = per_vertex_occlusion_accurate(mesh)
     assert np.array_equal(got, _reference(mesh))
@@ -68,7 +76,7 @@ def test_occlusion_matches_an_independent_reference(layers):
         )  # the upper layers hide parts of the lower ones
 
 
-def test_occlusion_follows_the_viewing_direction():
+def test_occlusion_follows_the_viewing_direction() -> None:
     mesh = _grid(8, np.random.RandomState(0), layers=2)
     q = Rotation(np.diag([1.0, -1.0, -1.0])).apply(mesh)  # looking from the other side
     assert not np.array_equal(
@@ -78,7 +86,7 @@ def test_occlusion_follows_the_viewing_direction():
 
 
 @pytest.mark.parametrize("chunk_size", [1, 7, 100, 10**6])
-def test_occlusion_does_not_depend_on_the_chunk_size(chunk_size):
+def test_occlusion_does_not_depend_on_the_chunk_size(chunk_size) -> None:
     mesh = _grid(9, np.random.RandomState(5), layers=2)
     assert np.array_equal(
         per_vertex_occlusion_accurate(mesh, chunk_size=chunk_size),
@@ -86,7 +94,7 @@ def test_occlusion_does_not_depend_on_the_chunk_size(chunk_size):
     )
 
 
-def test_a_triangle_with_no_area_from_above_hides_nothing_and_does_not_crash():
+def test_a_triangle_with_no_area_from_above_hides_nothing_and_does_not_crash() -> None:
     # a vertical wall (zero area in xy) and a sliver with collinear xy sit between the other points
     points = np.array(
         [
@@ -107,7 +115,7 @@ def test_a_triangle_with_no_area_from_above_hides_nothing_and_does_not_crash():
     assert visible[:3].all() and visible.shape == (9,)
 
 
-def test_the_bunny_visible_count_is_stable():
+def test_the_bunny_visible_count_is_stable() -> None:
     mesh = m3io.import_builtin_asset.bunny_obj()
     visible = per_vertex_occlusion_accurate(mesh)
     assert visible.sum() == 1176 and mesh.n_points == 2503

@@ -1,4 +1,6 @@
-from typing import Iterable
+from __future__ import annotations
+
+from typing import Any, Iterable, TYPE_CHECKING
 
 import numpy as np
 
@@ -9,6 +11,16 @@ from menpo.transform import Homogeneous
 from menpo3d.extractimage import extract_per_vertex_colour
 from menpo3d.rasterize import rasterize_mesh
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from menpo.transform.homogeneous.affine import Affine
+    from menpo.visualize.base import Renderer
+    from menpo.visualize.types import Colours, FigureId, FigureSize, Limits, Ticks
+    from menpo3d.camera import OrthographicCamera
+    from numpy.typing import NDArray
+
+    ErrorFunction = Callable[[TriMesh, TriMesh], float]
+
 
 # The below two functions are only temporarily in menpo3d. menpo will soon
 # have a PR which adds these convenience methods on mesh subclasses.
@@ -16,7 +28,7 @@ from menpo3d.rasterize import rasterize_mesh
 # Once those are in we can remove these functions.
 
 
-def as_trimesh(self, copy=True):
+def as_trimesh(self: TriMesh, copy: bool = True) -> TriMesh:
     r"""
     Convert this :map:`TexturedTriMesh` to a :map:`TriMesh`, discarding the
     texture and tcoords.
@@ -37,7 +49,9 @@ def as_trimesh(self, copy=True):
     )
 
 
-def as_colouredtrimesh(self, colours=None, copy=True):
+def as_colouredtrimesh(
+    self: TriMesh, colours: NDArray[Any] | None = None, copy: bool = True
+) -> ColouredTriMesh:
     """
     Converts this to a :map:`ColouredTriMesh`.
 
@@ -58,7 +72,7 @@ def as_colouredtrimesh(self, colours=None, copy=True):
     return copy_landmarks_and_path(self, ctm)
 
 
-def error_function(mesh, gt_mesh):
+def error_function(mesh: TriMesh, gt_mesh: TriMesh) -> float:
     return 1.0
 
 
@@ -92,25 +106,25 @@ class Result(object):
 
     def __init__(
         self,
-        final_mesh,
-        final_camera_transform,
-        image=None,
-        initial_mesh=None,
-        initial_camera_transform=None,
-        gt_mesh=None,
-    ):
+        final_mesh: TriMesh,
+        final_camera_transform: OrthographicCamera,
+        image: Image | None = None,
+        initial_mesh: TriMesh | None = None,
+        initial_camera_transform: OrthographicCamera | None = None,
+        gt_mesh: TriMesh | None = None,
+    ) -> None:
         self._final_mesh = final_mesh
         self._final_camera_transform = final_camera_transform
         self._initial_mesh = initial_mesh
         self._initial_camera_transform = initial_camera_transform
         self._gt_mesh = gt_mesh
         # If image is provided, create a copy
-        self._image = None
+        self._image: Image | None = None
         if image is not None:
             self._image = Image(image.pixels)
 
     @property
-    def is_iterative(self):
+    def is_iterative(self) -> bool:
         r"""
         Flag whether the object is an iterative fitting result.
 
@@ -119,7 +133,7 @@ class Result(object):
         return False
 
     @property
-    def final_mesh(self):
+    def final_mesh(self) -> TriMesh:
         r"""
         Returns the final mesh of the fitting process.
 
@@ -128,7 +142,7 @@ class Result(object):
         return self._final_mesh
 
     @property
-    def final_camera_transform(self):
+    def final_camera_transform(self) -> OrthographicCamera:
         r"""
         Returns the final camera transform of the fitting process.
 
@@ -137,7 +151,7 @@ class Result(object):
         return self._final_camera_transform
 
     @property
-    def initial_mesh(self):
+    def initial_mesh(self) -> TriMesh | None:
         r"""
         Returns the initial mesh that was provided to the fitting method to
         initialise the fitting process. In case the initial mesh does not
@@ -148,7 +162,7 @@ class Result(object):
         return self._initial_mesh
 
     @property
-    def initial_camera_transform(self):
+    def initial_camera_transform(self) -> OrthographicCamera | None:
         r"""
         Returns the initial camera transform of the fitting process.
 
@@ -157,7 +171,7 @@ class Result(object):
         return self._initial_camera_transform
 
     @property
-    def gt_mesh(self):
+    def gt_mesh(self) -> TriMesh | None:
         r"""
         Returns the ground truth mesh associated with the image. In case there
         is not an attached ground truth mesh, then ``None`` is returned.
@@ -167,7 +181,7 @@ class Result(object):
         return self._gt_mesh
 
     @property
-    def image(self):
+    def image(self) -> Image | None:
         r"""
         Returns the image that the fitting was applied on, if it was provided.
         Otherwise, it returns ``None``.
@@ -176,7 +190,7 @@ class Result(object):
         """
         return self._image
 
-    def final_error(self, compute_error=None):
+    def final_error(self, compute_error: ErrorFunction | None = None) -> float:
         r"""
         Returns the final error of the fitting process, if the ground truth
         mesh exists. This is the error computed based on the `final_mesh`.
@@ -208,7 +222,7 @@ class Result(object):
                 "final error cannot be computed"
             )
 
-    def initial_error(self, compute_error=None):
+    def initial_error(self, compute_error: ErrorFunction | None = None) -> float:
         r"""
         Returns the initial error of the fitting process, if the ground truth
         mesh and initial mesh exist. This is the error computed based on the
@@ -249,7 +263,7 @@ class Result(object):
         else:
             return compute_error(self.initial_mesh, self.gt_mesh)
 
-    def rasterized_final_mesh(self, shape=None):
+    def rasterized_final_mesh(self, shape: tuple[int, ...] | None = None) -> Image:
         r"""
         Returns the rasterized final mesh. The image's shape will be used in
         case `shape` is not provided.
@@ -284,7 +298,7 @@ class Result(object):
                 shape = self.image.shape
         return rasterize_mesh(self.final_camera_transform.apply(self.final_mesh), shape)
 
-    def rasterized_initial_mesh(self, shape=None):
+    def rasterized_initial_mesh(self, shape: tuple[int, ...] | None = None) -> Image:
         r"""
         Returns the rasterized initial mesh, if it exists. The image's shape
         will be used in case `shape` is not provided.
@@ -327,17 +341,17 @@ class Result(object):
 
     def view_final_mesh(
         self,
-        figure_id=None,
-        new_figure=False,
-        textured=True,
-        mesh_type="surface",
-        mesh_colour=(1, 0, 0),
-        line_width=2,
-        ambient_light=0.0,
-        specular_light=0.0,
-        step=None,
-        alpha=1.0,
-    ):
+        figure_id: FigureId | None = None,
+        new_figure: bool = False,
+        textured: bool = True,
+        mesh_type: str = "surface",
+        mesh_colour: Colours | None = (1, 0, 0),
+        line_width: float = 2,
+        ambient_light: float = 0.0,
+        specular_light: float = 0.0,
+        step: int | None = None,
+        alpha: float = 1.0,
+    ) -> Renderer:
         """
         Visualize the final mesh.
 
@@ -388,17 +402,17 @@ class Result(object):
 
     def view_initial_mesh(
         self,
-        figure_id=None,
-        new_figure=False,
-        textured=True,
-        mesh_type="surface",
-        mesh_colour=(1, 0, 0),
-        line_width=2,
-        ambient_light=0.0,
-        specular_light=0.0,
-        step=None,
-        alpha=1.0,
-    ):
+        figure_id: FigureId | None = None,
+        new_figure: bool = False,
+        textured: bool = True,
+        mesh_type: str = "surface",
+        mesh_colour: Colours | None = (1, 0, 0),
+        line_width: float = 2,
+        ambient_light: float = 0.0,
+        specular_light: float = 0.0,
+        step: int | None = None,
+        alpha: float = 1.0,
+    ) -> Renderer:
         """
         Visualize the initial mesh, if it exists.
 
@@ -452,17 +466,17 @@ class Result(object):
 
     def view_gt_mesh(
         self,
-        figure_id=None,
-        new_figure=False,
-        mesh_type="wireframe",
-        line_width=2,
-        colour=(1, 0, 0),
-        marker_style="sphere",
-        marker_size=0.05,
-        marker_resolution=8,
-        step=None,
-        alpha=1.0,
-    ):
+        figure_id: FigureId | None = None,
+        new_figure: bool = False,
+        mesh_type: str = "wireframe",
+        line_width: float = 2,
+        colour: Colours | None = (1, 0, 0),
+        marker_style: str = "sphere",
+        marker_size: float = 0.05,
+        marker_resolution: int = 8,
+        step: int | None = None,
+        alpha: float = 1.0,
+    ) -> Renderer:
         """
         Visualize the ground truth mesh, if it exists.
 
@@ -526,7 +540,7 @@ class Result(object):
                 alpha=alpha,
             )
 
-    def __str__(self):
+    def __str__(self) -> str:
         out = "Fitting result of mesh with {} points.".format(self.final_mesh.n_points)
         if self.gt_mesh is not None:
             if self.initial_mesh is not None:
@@ -574,14 +588,14 @@ class NonParametricIterativeResult(Result):
 
     def __init__(
         self,
-        meshes,
-        camera_transforms,
-        image=None,
-        initial_mesh=None,
-        initial_camera_transform=None,
-        gt_mesh=None,
-        costs=None,
-    ):
+        meshes: Sequence[TriMesh],
+        camera_transforms: Sequence[OrthographicCamera],
+        image: Image | None = None,
+        initial_mesh: TriMesh | None = None,
+        initial_camera_transform: OrthographicCamera | None = None,
+        gt_mesh: TriMesh | None = None,
+        costs: Sequence[float] | None = None,
+    ) -> None:
         super(NonParametricIterativeResult, self).__init__(
             final_mesh=meshes[-1],
             final_camera_transform=camera_transforms[-1],
@@ -592,21 +606,21 @@ class NonParametricIterativeResult(Result):
         )
         self._n_iters = len(meshes)
         # If initial mesh is provided, then add it in the beginning of meshes
-        self._meshes = meshes
+        self._meshes: list[TriMesh] = list(meshes)
         if self.initial_mesh is not None:
             self._meshes = [self.initial_mesh] + self._meshes
         # If initial camera transform is provided, then add it in the beginning
         # of meshes
-        self._camera_transforms = camera_transforms
+        self._camera_transforms: list[OrthographicCamera] = list(camera_transforms)
         if self.initial_camera_transform is not None:
             self._camera_transforms = [
                 self.initial_camera_transform
             ] + self._camera_transforms
         # Add costs as property
-        self._costs = costs
+        self._costs: list[float] | None = None if costs is None else list(costs)
 
     @property
-    def is_iterative(self):
+    def is_iterative(self) -> bool:
         r"""
         Flag whether the object is an iterative fitting result.
 
@@ -615,7 +629,7 @@ class NonParametricIterativeResult(Result):
         return True
 
     @property
-    def meshes(self):
+    def meshes(self) -> list[TriMesh]:
         r"""
         Returns the `list` of meshes obtained at each iteration of the fitting
         process. The `list` includes the `initial_mesh` (if it exists) and
@@ -626,7 +640,7 @@ class NonParametricIterativeResult(Result):
         return self._meshes
 
     @property
-    def camera_transforms(self):
+    def camera_transforms(self) -> list[OrthographicCamera]:
         r"""
         Returns the `list` of camera transforms per iteration of the fitting
         process. The `list` includes the `initial_camera_transform` (if it
@@ -637,7 +651,7 @@ class NonParametricIterativeResult(Result):
         return self._camera_transforms
 
     @property
-    def n_iters(self):
+    def n_iters(self) -> int:
         r"""
         Returns the total number of iterations of the fitting process.
 
@@ -645,7 +659,12 @@ class NonParametricIterativeResult(Result):
         """
         return self._n_iters
 
-    def to_result(self, pass_image=True, pass_initial_mesh=True, pass_gt_mesh=True):
+    def to_result(
+        self,
+        pass_image: bool = True,
+        pass_initial_mesh: bool = True,
+        pass_gt_mesh: bool = True,
+    ) -> Result:
         r"""
         Returns a :map:`Result` instance of the object, i.e. a fitting result
         object that does not store the iterations. This can be useful for
@@ -686,7 +705,7 @@ class NonParametricIterativeResult(Result):
             gt_mesh=gt_mesh,
         )
 
-    def errors(self, compute_error=None):
+    def errors(self, compute_error: ErrorFunction | None = None) -> list[float]:
         r"""
         Returns a list containing the error at each fitting iteration, if the
         ground truth mesh exists.
@@ -720,33 +739,33 @@ class NonParametricIterativeResult(Result):
 
     def plot_errors(
         self,
-        compute_error=None,
-        figure_id=None,
-        new_figure=False,
-        render_lines=True,
-        line_colour="b",
-        line_style="-",
-        line_width=2,
-        render_markers=True,
-        marker_style="o",
-        marker_size=4,
-        marker_face_colour="b",
-        marker_edge_colour="k",
-        marker_edge_width=1.0,
-        render_axes=True,
-        axes_font_name="sans-serif",
-        axes_font_size=10,
-        axes_font_style="normal",
-        axes_font_weight="normal",
-        axes_x_limits=0.0,
-        axes_y_limits=None,
-        axes_x_ticks=None,
-        axes_y_ticks=None,
-        figure_size=(10, 6),
-        render_grid=True,
-        grid_line_style="--",
-        grid_line_width=0.5,
-    ):
+        compute_error: ErrorFunction | None = None,
+        figure_id: FigureId | None = None,
+        new_figure: bool = False,
+        render_lines: bool = True,
+        line_colour: str = "b",
+        line_style: str = "-",
+        line_width: float = 2,
+        render_markers: bool = True,
+        marker_style: str = "o",
+        marker_size: int = 4,
+        marker_face_colour: str = "b",
+        marker_edge_colour: str = "k",
+        marker_edge_width: float = 1.0,
+        render_axes: bool = True,
+        axes_font_name: str = "sans-serif",
+        axes_font_size: int = 10,
+        axes_font_style: str = "normal",
+        axes_font_weight: str = "normal",
+        axes_x_limits: float = 0.0,
+        axes_y_limits: Limits | None = None,
+        axes_x_ticks: Ticks | None = None,
+        axes_y_ticks: Ticks | None = None,
+        figure_size: FigureSize = (10, 6),
+        render_grid: bool = True,
+        grid_line_style: str = "--",
+        grid_line_width: float = 0.5,
+    ) -> Renderer:
         r"""
         Plot of the error evolution at each fitting iteration.
 
@@ -895,7 +914,7 @@ class NonParametricIterativeResult(Result):
             grid_line_width=grid_line_width,
         )
 
-    def displacements(self):
+    def displacements(self) -> list[NDArray[Any]]:
         r"""
         A list containing the displacement between the mesh of each iteration
         and the mesh of the previous one.
@@ -907,7 +926,7 @@ class NonParametricIterativeResult(Result):
             for s1, s2 in zip(self.meshes, self.meshes[1:])
         ]
 
-    def displacements_stats(self, stat_type="mean"):
+    def displacements_stats(self, stat_type: str = "mean") -> list[float]:
         r"""
         A list containing a statistical metric on the displacements between
         the mesh of each iteration and the mesh of the previous one.
@@ -941,33 +960,33 @@ class NonParametricIterativeResult(Result):
 
     def plot_displacements(
         self,
-        stat_type="mean",
-        figure_id=None,
-        new_figure=False,
-        render_lines=True,
-        line_colour="b",
-        line_style="-",
-        line_width=2,
-        render_markers=True,
-        marker_style="o",
-        marker_size=4,
-        marker_face_colour="b",
-        marker_edge_colour="k",
-        marker_edge_width=1.0,
-        render_axes=True,
-        axes_font_name="sans-serif",
-        axes_font_size=10,
-        axes_font_style="normal",
-        axes_font_weight="normal",
-        axes_x_limits=0.0,
-        axes_y_limits=None,
-        axes_x_ticks=None,
-        axes_y_ticks=None,
-        figure_size=(10, 6),
-        render_grid=True,
-        grid_line_style="--",
-        grid_line_width=0.5,
-    ):
+        stat_type: str = "mean",
+        figure_id: FigureId | None = None,
+        new_figure: bool = False,
+        render_lines: bool = True,
+        line_colour: str = "b",
+        line_style: str = "-",
+        line_width: float = 2,
+        render_markers: bool = True,
+        marker_style: str = "o",
+        marker_size: int = 4,
+        marker_face_colour: str = "b",
+        marker_edge_colour: str = "k",
+        marker_edge_width: float = 1.0,
+        render_axes: bool = True,
+        axes_font_name: str = "sans-serif",
+        axes_font_size: int = 10,
+        axes_font_style: str = "normal",
+        axes_font_weight: str = "normal",
+        axes_x_limits: float = 0.0,
+        axes_y_limits: Limits | None = None,
+        axes_x_ticks: Ticks | None = None,
+        axes_y_ticks: Ticks | None = None,
+        figure_size: FigureSize = (10, 6),
+        render_grid: bool = True,
+        grid_line_style: str = "--",
+        grid_line_width: float = 0.5,
+    ) -> Renderer:
         r"""
         Plot of a statistical metric of the displacement between the mesh of
         each iteration and the mesh of the previous one.
@@ -1133,7 +1152,7 @@ class NonParametricIterativeResult(Result):
         )
 
     @property
-    def costs(self):
+    def costs(self) -> list[float] | None:
         r"""
         Returns a `list` with the cost per iteration. It returns ``None`` if
         the costs are not computed.
@@ -1144,32 +1163,32 @@ class NonParametricIterativeResult(Result):
 
     def plot_costs(
         self,
-        figure_id=None,
-        new_figure=False,
-        render_lines=True,
-        line_colour="b",
-        line_style="-",
-        line_width=2,
-        render_markers=True,
-        marker_style="o",
-        marker_size=4,
-        marker_face_colour="b",
-        marker_edge_colour="k",
-        marker_edge_width=1.0,
-        render_axes=True,
-        axes_font_name="sans-serif",
-        axes_font_size=10,
-        axes_font_style="normal",
-        axes_font_weight="normal",
-        axes_x_limits=0.0,
-        axes_y_limits=None,
-        axes_x_ticks=None,
-        axes_y_ticks=None,
-        figure_size=(10, 6),
-        render_grid=True,
-        grid_line_style="--",
-        grid_line_width=0.5,
-    ):
+        figure_id: FigureId | None = None,
+        new_figure: bool = False,
+        render_lines: bool = True,
+        line_colour: str = "b",
+        line_style: str = "-",
+        line_width: float = 2,
+        render_markers: bool = True,
+        marker_style: str = "o",
+        marker_size: int = 4,
+        marker_face_colour: str = "b",
+        marker_edge_colour: str = "k",
+        marker_edge_width: float = 1.0,
+        render_axes: bool = True,
+        axes_font_name: str = "sans-serif",
+        axes_font_size: int = 10,
+        axes_font_style: str = "normal",
+        axes_font_weight: str = "normal",
+        axes_x_limits: float = 0.0,
+        axes_y_limits: Limits | None = None,
+        axes_x_ticks: Ticks | None = None,
+        axes_y_ticks: Ticks | None = None,
+        figure_size: FigureSize = (10, 6),
+        render_grid: bool = True,
+        grid_line_style: str = "--",
+        grid_line_width: float = 0.5,
+    ) -> Renderer:
         r"""
         Plot of the cost function evolution at each fitting iteration.
 
@@ -1367,17 +1386,17 @@ class ParametricIterativeResult(NonParametricIterativeResult):
 
     def __init__(
         self,
-        shape_parameters,
-        meshes,
-        camera_transforms,
-        image=None,
-        initial_mesh=None,
-        initial_camera_transform=None,
-        gt_mesh=None,
-        costs=None,
-    ):
+        shape_parameters: Sequence[NDArray[Any]],
+        meshes: Sequence[TriMesh],
+        camera_transforms: Sequence[OrthographicCamera],
+        image: Image | None = None,
+        initial_mesh: TriMesh | None = None,
+        initial_camera_transform: OrthographicCamera | None = None,
+        gt_mesh: TriMesh | None = None,
+        costs: Sequence[float] | None = None,
+    ) -> None:
         # Assign shape parameters
-        self._shape_parameters = shape_parameters
+        self._shape_parameters: list[NDArray[Any]] = list(shape_parameters)
         # Get reconstructed initial shape
         self._reconstructed_initial_mesh = meshes[0]
         # Call superclass
@@ -1395,7 +1414,7 @@ class ParametricIterativeResult(NonParametricIterativeResult):
         self._n_iters -= 1
 
     @property
-    def meshes(self):
+    def meshes(self) -> list[TriMesh]:
         r"""
         Returns the `list` of meshes obtained at each iteration of the fitting
         process. The `list` includes the `initial_mesh` (if it exists),
@@ -1406,7 +1425,7 @@ class ParametricIterativeResult(NonParametricIterativeResult):
         return self._meshes
 
     @property
-    def camera_transforms(self):
+    def camera_transforms(self) -> list[OrthographicCamera]:
         r"""
         Returns the `list` of camera transforms per iteration of the fitting
         process. The `list` includes the `initial_camera_transform` (if it
@@ -1418,7 +1437,7 @@ class ParametricIterativeResult(NonParametricIterativeResult):
         return self._camera_transforms
 
     @property
-    def shape_parameters(self):
+    def shape_parameters(self) -> list[NDArray[Any]]:
         r"""
         Returns the `list` of shape parameters obtained at each iteration of
         the fitting process. The `list` includes the parameters of the
@@ -1429,7 +1448,7 @@ class ParametricIterativeResult(NonParametricIterativeResult):
         return self._shape_parameters
 
     @property
-    def reconstructed_initial_mesh(self):
+    def reconstructed_initial_mesh(self) -> TriMesh:
         r"""
         Returns the initial mesh's reconstruction with the shape model that was
         used to initialise the iterative optimisation process.
@@ -1442,7 +1461,7 @@ class ParametricIterativeResult(NonParametricIterativeResult):
             return self.meshes[0]
 
     @property
-    def reconstructed_initial_camera_transform(self):
+    def reconstructed_initial_camera_transform(self) -> OrthographicCamera:
         r"""
         Returns the camera transform of the reconstructed initial mesh.
 
@@ -1453,7 +1472,9 @@ class ParametricIterativeResult(NonParametricIterativeResult):
         else:
             return self.camera_transforms[0]
 
-    def rasterized_reconstructed_initial_mesh(self, shape=None):
+    def rasterized_reconstructed_initial_mesh(
+        self, shape: tuple[int, ...] | None = None
+    ) -> Image:
         r"""
         Returns the rasterized reconstructed initial mesh, if it exists. The
         image's shape will be used in case `shape` is not provided.
@@ -1490,7 +1511,7 @@ class ParametricIterativeResult(NonParametricIterativeResult):
         )
 
     @property
-    def _reconstruction_indices(self):
+    def _reconstruction_indices(self) -> list[int]:
         r"""
         Returns a list with the indices of reconstructed meshes in the `meshes`
         list.
@@ -1502,7 +1523,9 @@ class ParametricIterativeResult(NonParametricIterativeResult):
         else:
             return [0]
 
-    def reconstructed_initial_error(self, compute_error=None):
+    def reconstructed_initial_error(
+        self, compute_error: ErrorFunction | None = None
+    ) -> float:
         r"""
         Returns the error of the reconstructed initial mesh of the fitting
         process, if the ground truth mesh exists. This is the error computed
@@ -1536,7 +1559,7 @@ class ParametricIterativeResult(NonParametricIterativeResult):
             return compute_error(self.reconstructed_initial_mesh, self.gt_mesh)
 
 
-def _affine_2d_to_3d(transform):
+def _affine_2d_to_3d(transform: Affine) -> Homogeneous:
     h_matrix = np.eye(4)
     h_matrix[:2, :2] = transform.h_matrix[:2, :2]
     h_matrix[:2, 3] = transform.h_matrix[:2, 2]
@@ -1577,13 +1600,13 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
 
     def __init__(
         self,
-        results,
-        affine_transforms,
-        n_scales,
-        image=None,
-        gt_mesh=None,
-        model_landmarks_index=None,
-    ):
+        results: Sequence[Any],
+        affine_transforms: Sequence[Affine],
+        n_scales: int,
+        image: Image | None = None,
+        gt_mesh: TriMesh | None = None,
+        model_landmarks_index: Sequence[int] | NDArray[Any] | None = None,
+    ) -> None:
         # Make sure results are iterable with the correct length
         if not isinstance(results, Iterable):
             results = [results]
@@ -1656,7 +1679,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         self._model_landmarks_index = model_landmarks_index
 
     @property
-    def n_iters_per_scale(self):
+    def n_iters_per_scale(self) -> list[int]:
         r"""
         Returns the number of iterations per scale of the fitting process.
 
@@ -1665,7 +1688,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         return self._n_iters_per_scale
 
     @property
-    def n_scales(self):
+    def n_scales(self) -> int:
         r"""
         Returns the number of scales used during the fitting process.
 
@@ -1673,7 +1696,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         """
         return self._n_scales
 
-    def rasterized_final_mesh(self, shape=None):
+    def rasterized_final_mesh(self, shape: tuple[int, ...] | None = None) -> Image:
         r"""
         Returns the rasterized final mesh. The image's shape will be used in
         case `shape` is not provided.
@@ -1711,7 +1734,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         )
         return rasterize_mesh(instance_in_img, shape)
 
-    def rasterized_initial_mesh(self, shape=None):
+    def rasterized_initial_mesh(self, shape: tuple[int, ...] | None = None) -> Image:
         r"""
         Returns the rasterized initial mesh, if it exists. The image's shape
         will be used in case `shape` is not provided.
@@ -1753,7 +1776,9 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         )
         return rasterize_mesh(instance_in_img, shape)
 
-    def rasterized_meshes(self, shape=None):
+    def rasterized_meshes(
+        self, shape: tuple[int, ...] | None = None
+    ) -> LazyList[Image]:
         r"""
         Returns the rasterized meshes. The image's shape will be used in
         case `shape` is not provided.
@@ -1783,7 +1808,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
             else:
                 shape = self.image.shape
 
-        def rast(x):
+        def rast(x: tuple[Any, Any, TriMesh]) -> Image:
             affine, camera, mesh = x
             instance_in_img = affine.compose_after(camera.camera_transform).apply(mesh)
             return rasterize_mesh(instance_in_img, shape)
@@ -1791,7 +1816,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         xs = list(zip(self._affine_transforms, self.camera_transforms, self.meshes))
         return LazyList.init_from_iterable(xs, f=rast)
 
-    def sparse_final_mesh_projected_in_2d(self):
+    def sparse_final_mesh_projected_in_2d(self) -> PointCloud:
         r"""
         Returns the sparse final mesh projected in 2D.
 
@@ -1817,7 +1842,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         )
         return PointCloud(instance_in_img.points[:, :2])
 
-    def sparse_initial_mesh_projected_in_2d(self):
+    def sparse_initial_mesh_projected_in_2d(self) -> PointCloud:
         r"""
         Returns the sparse initial mesh projected in 2D.
 
@@ -1845,7 +1870,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         )
         return PointCloud(instance_in_img.points[:, :2])
 
-    def sparse_meshes_projected_in_2d(self):
+    def sparse_meshes_projected_in_2d(self) -> LazyList[PointCloud]:
         r"""
         Returns the list of sparse meshes projected in 2D.
 
@@ -1853,7 +1878,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
             The list of sparse meshes projected in the image plane.
         """
 
-        def project(x):
+        def project(x: tuple[TriMesh, Any, OrthographicCamera]) -> PointCloud:
             mesh, affine, camera = x
             sparse_instance = PointCloud(mesh.points[self._model_landmarks_index])
             instance_in_img = affine.apply(camera.apply(sparse_instance))
@@ -1862,7 +1887,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         xs = list(zip(self.meshes, self._affine_transforms, self.camera_transforms))
         return LazyList.init_from_iterable(xs, f=project)
 
-    def final_mesh_projected_in_2d(self):
+    def final_mesh_projected_in_2d(self) -> TriMesh:
         r"""
         Returns the final mesh projected in the image plane.
 
@@ -1881,7 +1906,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         )
         return as_trimesh(mesh_in_img.with_dims([0, 1]))
 
-    def initial_mesh_projected_in_2d(self):
+    def initial_mesh_projected_in_2d(self) -> TriMesh:
         r"""
         Returns the initial mesh projected in the image plane.
 
@@ -1900,7 +1925,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         )
         return as_trimesh(mesh_in_img.with_dims([0, 1]))
 
-    def meshes_projected_in_2d(self):
+    def meshes_projected_in_2d(self) -> LazyList[TriMesh]:
         r"""
         Returns the list of meshes projected in the image plane.
 
@@ -1908,7 +1933,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
             The list of meshes projected in the image plane.
         """
 
-        def project(x):
+        def project(x: tuple[TriMesh, Any, OrthographicCamera]) -> PointCloud:
             mesh, affine, camera = x
             mesh_in_img = affine.apply(camera.apply(mesh))
             return as_trimesh(mesh_in_img.with_dims([0, 1]))
@@ -1916,7 +1941,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         xs = list(zip(self.meshes, self._affine_transforms, self.camera_transforms))
         return LazyList.init_from_iterable(xs, f=project)
 
-    def final_mesh_with_image_texture(self):
+    def final_mesh_with_image_texture(self) -> ColouredTriMesh:
         r"""
         Returns the final mesh with texture that is sampled from the image.
 
@@ -1940,7 +1965,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         colours = extract_per_vertex_colour(mesh_in_img, self.image)
         return as_colouredtrimesh(self.final_mesh, colours=colours)
 
-    def initial_mesh_with_image_texture(self):
+    def initial_mesh_with_image_texture(self) -> ColouredTriMesh:
         r"""
         Returns the initial mesh with texture that is sampled from the image.
 
@@ -1968,7 +1993,7 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         colours = extract_per_vertex_colour(mesh_in_img, self.image)
         return as_colouredtrimesh(self.initial_mesh, colours=colours)
 
-    def meshes_with_image_texture(self):
+    def meshes_with_image_texture(self) -> LazyList[ColouredTriMesh]:
         r"""
         Returns the list of meshes per iteration with texture that is sampled
         from the image.
@@ -1983,11 +2008,14 @@ class MultiScaleNonParametricIterativeResult(NonParametricIterativeResult):
         """
         if self.image is None:
             raise ValueError("The image does not exist.")
+        image = self.image
 
-        def mesh_with_image_texture(x):
+        def mesh_with_image_texture(
+            x: tuple[TriMesh, Any, OrthographicCamera],
+        ) -> ColouredTriMesh:
             mesh, affine, camera = x
             mesh_in_img = affine.apply(camera.apply(mesh))
-            colours = extract_per_vertex_colour(mesh_in_img, self.image)
+            colours = extract_per_vertex_colour(mesh_in_img, image)
             return as_colouredtrimesh(mesh, colours=colours)
 
         xs = list(zip(self.meshes, self._affine_transforms, self.camera_transforms))
@@ -2033,13 +2061,13 @@ class MultiScaleParametricIterativeResult(MultiScaleNonParametricIterativeResult
 
     def __init__(
         self,
-        results,
-        affine_transforms,
-        n_scales,
-        image=None,
-        gt_mesh=None,
-        model_landmarks_index=None,
-    ):
+        results: Sequence[Any],
+        affine_transforms: Sequence[Affine],
+        n_scales: int,
+        image: Image | None = None,
+        gt_mesh: TriMesh | None = None,
+        model_landmarks_index: Sequence[int] | NDArray[Any] | None = None,
+    ) -> None:
         # Call superclass
         super(MultiScaleParametricIterativeResult, self).__init__(
             results=results,
@@ -2057,7 +2085,7 @@ class MultiScaleParametricIterativeResult(MultiScaleNonParametricIterativeResult
         self._n_iters -= n_scales
 
     @property
-    def shape_parameters(self):
+    def shape_parameters(self) -> list[NDArray[Any]]:
         r"""
         Returns the `list` of shape parameters obtained at each iteration of
         the fitting process. The `list` includes the parameters of the
@@ -2068,7 +2096,7 @@ class MultiScaleParametricIterativeResult(MultiScaleNonParametricIterativeResult
         return self._shape_parameters
 
     @property
-    def reconstructed_initial_meshes(self):
+    def reconstructed_initial_meshes(self) -> list[TriMesh]:
         r"""
         Returns the result of the reconstruction step that takes place at each
         scale before applying the iterative optimisation.
@@ -2079,7 +2107,7 @@ class MultiScaleParametricIterativeResult(MultiScaleNonParametricIterativeResult
         return [self.meshes[i] for i in ids]
 
     @property
-    def reconstructed_initial_camera_transforms(self):
+    def reconstructed_initial_camera_transforms(self) -> list[OrthographicCamera]:
         r"""
         Returns the camera transforms of the reconstructed initial meshes.
 
@@ -2088,7 +2116,9 @@ class MultiScaleParametricIterativeResult(MultiScaleNonParametricIterativeResult
         ids = self._reconstruction_indices
         return [self.camera_transforms[i] for i in ids]
 
-    def rasterized_reconstructed_initial_meshes(self, shape=None):
+    def rasterized_reconstructed_initial_meshes(
+        self, shape: tuple[int, ...] | None = None
+    ) -> list[Image]:
         r"""
         Returns the rasterized reconstructed initial meshes. The image's shape
         will be used in case `shape` is not provided.
@@ -2118,7 +2148,7 @@ class MultiScaleParametricIterativeResult(MultiScaleNonParametricIterativeResult
             else:
                 shape = self.image.shape
         ids = self._reconstruction_indices
-        rasterized_meshes = []
+        rasterized_meshes: list[Image] = []
         for i in ids:
             instance_in_img = self._affine_transforms[i].apply(
                 self.camera_transforms[i].apply(self.meshes[i])
@@ -2127,7 +2157,7 @@ class MultiScaleParametricIterativeResult(MultiScaleNonParametricIterativeResult
         return rasterized_meshes
 
     @property
-    def _reconstruction_indices(self):
+    def _reconstruction_indices(self) -> list[int]:
         r"""
         Returns a list with the indices of reconstructed meshes in the `meshes`
         list.
@@ -2146,7 +2176,9 @@ class MultiScaleParametricIterativeResult(MultiScaleNonParametricIterativeResult
                 ids.append(previous_val + self.n_iters_per_scale[i - 1] + 1)
         return ids
 
-    def reconstructed_initial_error(self, compute_error=None):
+    def reconstructed_initial_error(
+        self, compute_error: ErrorFunction | None = None
+    ) -> float:
         r"""
         Returns the error of the reconstructed initial mesh of the fitting
         process, if the ground truth mesh exists. This is the error computed

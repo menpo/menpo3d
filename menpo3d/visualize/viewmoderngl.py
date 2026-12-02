@@ -6,32 +6,51 @@ Drawing is cheap (it adds items to the scene); pixels are made on demand: by ``s
 or by the standalone window, always with the same renderer.
 """
 
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import IO, TYPE_CHECKING, Any, cast
+
 import io
 import os
 import threading
 
 import numpy as np
 from menpo.visualize import Renderer
+from numpy.typing import ArrayLike, NDArray
 
 from .viewer.scene import Scene
+
+if TYPE_CHECKING:
+    from typing_extensions import Self
+
+    from menpo.image import Image
+    from menpo.io.types import ExportTarget
+    from menpo.shape.labelled import LabelledPointUndirectedGraph
+    from menpo.visualize.types import Colour, FigureId
+
+    from .viewer.camera import Pose, OrbitCamera
 
 GLOBAL_CMAP = "jet"
 DEFAULT_SIZE = (640, 480)
 
-_figures = {}  # name -> Figure
-_current = None
+_figures: dict[FigureId, Figure] = {}  # name -> Figure
+_current: Figure | None = None
 _lock = threading.Lock()
 
 
-def _parse_colour(colour, default="r"):
+def _parse_colour(
+    colour: Colour | None, default: Colour = "r"
+) -> tuple[float, float, float]:
     """RGB for a matplotlib colour. menpo passes ``None`` for "no colour chosen" (``view_landmarks`` does for
     ``marker_colour`` and ``line_colour``), which means the viewer's own default."""
     from matplotlib.colors import ColorConverter
 
-    return ColorConverter().to_rgb(default if colour is None else colour)
+    # matplotlib's stubs list the accepted colour forms one by one, ours is the whole of them
+    return ColorConverter().to_rgb(cast("Any", default if colour is None else colour))
 
 
-def _parse_marker_size(marker_size, points):
+def _parse_marker_size(marker_size: float | None, points: ArrayLike) -> float:
     if marker_size is None:
         from .viewer.gl import _auto_marker_size
 
@@ -39,26 +58,38 @@ def _parse_marker_size(marker_size, points):
     return marker_size
 
 
-def _check_colours_list(render_flag, colours_list, n_objects, error_str):
+def _check_colours_list(
+    render_flag: bool,
+    colours_list: Colour | Sequence[Colour] | None,
+    n_objects: int,
+    error_str: str,
+) -> list[Colour | None]:
     from menpo.visualize.viewmatplotlib import sample_colours_from_colourmap
 
-    if render_flag:
-        if colours_list is None:
-            colours_list = sample_colours_from_colourmap(n_objects, GLOBAL_CMAP)
-        if isinstance(colours_list, list):
-            if len(colours_list) == 1:
-                colours_list[0] = _parse_colour(colours_list[0])
-                colours_list *= n_objects
-            elif len(colours_list) != n_objects:
-                raise ValueError(error_str)
-        else:
-            colours_list = [_parse_colour(colours_list)] * n_objects
-    else:
-        colours_list = [None] * n_objects
-    return colours_list
+    if not render_flag:
+        return [None] * n_objects
+    if colours_list is None:
+        colours_list = sample_colours_from_colourmap(n_objects, GLOBAL_CMAP)
+    if isinstance(colours_list, list):
+        listed: list[Any] = colours_list
+        if len(listed) == 1:
+            listed[0] = _parse_colour(listed[0])
+            return listed * n_objects
+        if len(listed) != n_objects:
+            raise ValueError(error_str)
+        return listed
+    # only a list is told apart as one colour per label: any other sequence is one RGB colour
+    return [_parse_colour(cast("Colour", colours_list))] * n_objects
 
 
-def _draw_labels(rgb, labels, std, camera, w, h):
+def _draw_labels(
+    rgb: NDArray[Any],
+    labels: list[dict[str, Any]],
+    std: NDArray[Any],
+    camera: OrbitCamera,
+    w: int,
+    h: int,
+) -> NDArray[Any]:
     """Text anchored in 3D (point numbering). The browser draws the same labels over the live stream; offline they are
     drawn into the picture so ``save_figure`` shows them too."""
     from matplotlib import font_manager
@@ -88,19 +119,18 @@ def _draw_labels(rgb, labels, std, camera, w, h):
 class Figure:
     """A scene and its camera. Displayed in a notebook it becomes the interactive widget; ``save`` renders it offline."""
 
-    def __init__(self, name, size=DEFAULT_SIZE):
+    def __init__(self, name: str | int, size: Sequence[int] = DEFAULT_SIZE) -> None:
         self.name = name
         self.scene = Scene(
             name, background=(1, 1, 1)
         )  # menpo's Mayavi figures have a white background
-        self.size = tuple(size)
-        self._widget = None
+        self.size = (int(size[0]), int(size[1]))
         # Keep the last still as an ordinary image output in the saved notebook. Turn off when the figure is shown inside an
         # ipywidgets Output widget (it keeps its own state, and a display() while formatting would overwrite the widget view).
         self.persist_still = True
 
     # ---- pixels
-    def render(self, size=None):
+    def render(self, size: Sequence[float] | None = None) -> NDArray[Any]:
         """RGB uint8 array (height, width, 3) of the scene from the camera's current pose."""
         from .viewer.worker import get_worker
 
@@ -112,7 +142,12 @@ class Figure:
             _draw_labels(rgb, labels, std, self.scene.camera, w, h) if labels else rgb
         )
 
-    def save(self, filename, size=None, magnification=1):
+    def save(
+        self,
+        filename: str | os.PathLike[str] | IO[bytes],
+        size: Sequence[float] | None = None,
+        magnification: float = 1,
+    ) -> None:
         from PIL import Image
 
         w, h = size or self.size
@@ -120,7 +155,7 @@ class Figure:
         Image.fromarray(rgb).save(filename)
 
     # ---- display
-    def _repr_mimebundle_(self, **kwargs):
+    def _repr_mimebundle_(self, **kwargs: Any) -> Any:
         try:
             from .viewer import require_viewer
 
@@ -144,23 +179,23 @@ class Figure:
             Image.fromarray(self.render()).save(buf, "PNG")
             return {"image/png": base64.b64encode(buf.getvalue()).decode()}
 
-    def get_pose(self):
+    def get_pose(self) -> Pose:
         """The camera pose (azimuth, elevation, distance, target, fov): place the mesh interactively, then read it here."""
         return self.scene.camera.get_pose()
 
-    def set_pose(self, **pose):
+    def set_pose(self, **pose: Any) -> None:
         """Put the camera at a pose from ``get_pose``. With content in the scene it is kept: the scene is not re-framed."""
         self.scene.camera.set_pose(**pose)
         if self.scene.bounds() is not None:
             self.scene.camera_fitted, self.scene.needs_fit = True, False
         self.scene._changed()
 
-    def reset_camera(self):
+    def reset_camera(self) -> None:
         """Frame the current content, like Mayavi's reset view (keeps the viewing direction)."""
         self.scene.fit_camera()
         self.scene._changed()
 
-    def show(self, block=True, window=None):
+    def show(self, block: bool = True, window: str | None = None) -> Any:
         """Open the standalone viewer window on this figure and return when it is closed.
 
         ``window="native"`` is a real window (needs ``pip install "menpo3d[viz_native_window]"`` and a display); ``"browser"`` is a browser window
@@ -168,13 +203,13 @@ class Figure:
         and a display are there, otherwise the browser.
         """
         choice = window or os.environ.get("MENPO3D_WINDOW")
-        native_error = "not requested"
+        native_error: object = "not requested"
         if choice in (None, "native"):
             try:
-                from .viewer.native import require_window, show
+                from .viewer.native import require_window, show as show_native
 
                 require_window()
-                return show(self, block=block)
+                return show_native(self, block=block)
             except (ImportError, RuntimeError) as error:
                 if choice == "native":
                     raise
@@ -189,12 +224,12 @@ class Figure:
             raise ImportError(
                 f"no native window ({native_error}); and {error}"
             ) from None
-        from scene_streamer.window import show
+        from scene_streamer.window import show as show_in_browser
 
-        return show(self, block=block)
+        return show_in_browser(self, block=block)
 
 
-def get_figure(figure_id, new_figure):
+def get_figure(figure_id: FigureId, new_figure: bool) -> Figure:
     global _current
     with _lock:
         if new_figure or (figure_id is None and _current is None):
@@ -205,16 +240,17 @@ def get_figure(figure_id, new_figure):
                 figure_id, Figure(figure_id)
             )
         else:
+            assert _current is not None  # figure_id is None and a figure exists
             fig = _current
         _current = fig
         return fig
 
 
-def gcf():
+def gcf() -> Figure:
     return get_figure(None, False)
 
 
-def show(block=True, window=None):
+def show(block: bool = True, window: str | None = None) -> Any:
     """Like ``mlab.show()``: open the window on the current figure."""
     return gcf().show(block=block, window=window)
 
@@ -222,27 +258,32 @@ def show(block=True, window=None):
 class ModernGLRenderer(Renderer):
     """Base class of the moderngl viewers."""
 
-    def __init__(self, figure_id, new_figure):
+    def __init__(self, figure_id: FigureId, new_figure: bool) -> None:
         super().__init__(figure_id, new_figure)
         self._supported_ext = ["png", "jpg", "jpeg", "bmp", "tiff"]
 
-    def get_figure(self):
+    def get_figure(self) -> Figure:
         self.figure = get_figure(self.figure_id, self.new_figure)
         self.figure_id = self.figure.name
         return self.figure
 
     @property
-    def scene(self):
+    def scene(self) -> Scene:
         return self.figure.scene
 
     def save_figure(
-        self, filename, format="png", size=None, magnification="auto", overwrite=False
-    ):
+        self,
+        filename: ExportTarget,
+        format: str = "png",
+        size: Sequence[float] | None = None,
+        magnification: float | str = "auto",
+        overwrite: bool = False,
+    ) -> None:
         from menpo.io.output.base import _export
 
         fig = self.figure
 
-        def save(obj, fp, **kwargs):
+        def save(obj: dict[str, Any], fp: Any, **kwargs: Any) -> None:
             from PIL import Image
 
             w, h = obj["size"] or fig.size
@@ -264,25 +305,25 @@ class ModernGLRenderer(Renderer):
         )
 
     @property
-    def width(self):
+    def width(self) -> int:
         return self.figure.size[0]
 
     @property
-    def height(self):
+    def height(self) -> int:
         return self.figure.size[1]
 
     @property
-    def modelview_matrix(self):
+    def modelview_matrix(self) -> NDArray[np.float32]:
         return self.scene.camera.view_matrix().astype(np.float32)
 
     @property
-    def projection_matrix(self):
+    def projection_matrix(self) -> NDArray[np.float32]:
         return self.scene.camera.projection_matrix(self.width / self.height).astype(
             np.float32
         )
 
     @property
-    def renderer_settings(self):
+    def renderer_settings(self) -> dict[str, Any]:
         return {
             "width": self.width,
             "height": self.height,
@@ -291,27 +332,45 @@ class ModernGLRenderer(Renderer):
             "projection_matrix": self.projection_matrix,
         }
 
-    def clear_figure(self):
+    def clear_figure(self) -> None:
         self.figure.scene.clear()
 
-    def add_colorbar(self, cmap="jet", vmin=0.0, vmax=1.0, title=None, **kwargs):
+    def add_colorbar(
+        self,
+        cmap: str = "jet",
+        vmin: float = 0.0,
+        vmax: float = 1.0,
+        title: str | None = None,
+        **kwargs: Any,
+    ) -> Self:
         """A colour bar over the picture (position='right'|'left'|'top'|'bottom'); drawn into every render, saved images included."""
         self.scene.add_colorbar(cmap, vmin, vmax, title=title, **kwargs)
         return self
 
-    def add_text(self, text, position="top-left", **kwargs):
+    def add_text(
+        self,
+        text: object,
+        position: str | tuple[float, float] = "top-left",
+        **kwargs: Any,
+    ) -> Self:
         """Text over the picture, e.g. statistics: a corner name or (x, y) as image fractions."""
         self.scene.add_text(text, position, **kwargs)
         return self
 
-    def force_draw(self):
+    def force_draw(self) -> None:
         """Nothing to force: changing the scene already tells every attached viewer to redraw."""
 
-    def _repr_mimebundle_(self, **kwargs):
+    def _repr_mimebundle_(self, **kwargs: Any) -> Any:
         return self.figure._repr_mimebundle_(**kwargs)
 
 
-def _numbers(scene, points, render_numbering, numbers_size, numbers_colour):
+def _numbers(
+    scene: Scene,
+    points: NDArray[Any],
+    render_numbering: bool,
+    numbers_size: float | None,
+    numbers_colour: Colour | None,
+) -> None:
     if render_numbering:
         size = _parse_marker_size(numbers_size, points)
         scene.add_labels(
@@ -323,20 +382,26 @@ def _numbers(scene, points, render_numbering, numbers_size, numbers_colour):
 
 
 class ModernGLVectorViewer3d(ModernGLRenderer):
-    def __init__(self, figure_id, new_figure, points, vectors):
+    def __init__(
+        self,
+        figure_id: FigureId,
+        new_figure: bool,
+        points: NDArray[Any],
+        vectors: NDArray[Any],
+    ) -> None:
         super().__init__(figure_id, new_figure)
         self.points, self.vectors = points, vectors
 
     def render(
         self,
-        colour="r",
-        line_width=2,
-        marker_style="2darrow",
-        marker_resolution=8,
-        marker_size=None,
-        step=None,
-        alpha=1.0,
-    ):
+        colour: Colour | None = "r",
+        line_width: float = 2,
+        marker_style: str = "2darrow",
+        marker_resolution: int = 8,
+        marker_size: float | None = None,
+        step: int | None = None,
+        alpha: float = 1.0,
+    ) -> Self:
         scale = _parse_marker_size(marker_size, self.points)
         self.scene.add_vectors(
             self.points,
@@ -351,26 +416,32 @@ class ModernGLVectorViewer3d(ModernGLRenderer):
 
 
 class ModernGLPointGraphViewer3d(ModernGLRenderer):
-    def __init__(self, figure_id, new_figure, points, edges):
+    def __init__(
+        self,
+        figure_id: FigureId,
+        new_figure: bool,
+        points: NDArray[Any],
+        edges: NDArray[Any],
+    ) -> None:
         super().__init__(figure_id, new_figure)
         self.points, self.edges = points, edges
 
     def render(
         self,
-        render_lines=True,
-        line_colour="r",
-        line_width=2,
-        render_markers=True,
-        marker_style="sphere",
-        marker_size=None,
-        marker_colour="r",
-        marker_resolution=8,
-        step=None,
-        alpha=1.0,
-        render_numbering=False,
-        numbers_colour="k",
-        numbers_size=None,
-    ):
+        render_lines: bool = True,
+        line_colour: Colour | None = "r",
+        line_width: float = 2,
+        render_markers: bool = True,
+        marker_style: str = "sphere",
+        marker_size: float | None = None,
+        marker_colour: Colour | None = "r",
+        marker_resolution: int = 8,
+        step: int | None = None,
+        alpha: float = 1.0,
+        render_numbering: bool = False,
+        numbers_colour: Colour | None = "k",
+        numbers_size: float | None = None,
+    ) -> Self:
         if render_lines and len(self.edges):
             self.scene.add_lines(
                 self.points,
@@ -395,7 +466,19 @@ class ModernGLPointGraphViewer3d(ModernGLRenderer):
         return self
 
 
-def _normals(viewer, normals, step, colour, line_width, style, resolution, size, alpha):
+def _normals(
+    viewer: ModernGLTriMeshViewer3d
+    | ModernGLColouredTriMeshViewer3d
+    | ModernGLTexturedTriMeshViewer3d,
+    normals: NDArray[Any] | None,
+    step: int | None,
+    colour: Colour | None,
+    line_width: float,
+    style: str,
+    resolution: int,
+    size: float | None,
+    alpha: float,
+) -> None:
     if normals is not None:
         ModernGLVectorViewer3d(viewer.figure_id, False, viewer.points, normals).render(
             colour="k" if colour is None else colour,
@@ -409,27 +492,33 @@ def _normals(viewer, normals, step, colour, line_width, style, resolution, size,
 
 
 class ModernGLTriMeshViewer3d(ModernGLRenderer):
-    def __init__(self, figure_id, new_figure, points, trilist):
+    def __init__(
+        self,
+        figure_id: FigureId,
+        new_figure: bool,
+        points: NDArray[Any],
+        trilist: NDArray[Any],
+    ) -> None:
         super().__init__(figure_id, new_figure)
         self.points, self.trilist = points, trilist
 
     def render(
         self,
-        mesh_type="wireframe",
-        line_width=2,
-        colour="r",
-        marker_style="sphere",
-        marker_size=None,
-        marker_resolution=8,
-        normals=None,
-        normals_colour="k",
-        normals_line_width=2,
-        normals_marker_style="2darrow",
-        normals_marker_size=None,
-        normals_marker_resolution=8,
-        step=None,
-        alpha=1.0,
-    ):
+        mesh_type: str = "wireframe",
+        line_width: float = 2,
+        colour: Colour | None = "r",
+        marker_style: str = "sphere",
+        marker_size: float | None = None,
+        marker_resolution: int = 8,
+        normals: NDArray[Any] | None = None,
+        normals_colour: Colour | None = "k",
+        normals_line_width: float = 2,
+        normals_marker_style: str = "2darrow",
+        normals_marker_size: float | None = None,
+        normals_marker_resolution: int = 8,
+        step: int | None = None,
+        alpha: float = 1.0,
+    ) -> Self:
         _normals(
             self,
             normals,
@@ -454,7 +543,14 @@ class ModernGLTriMeshViewer3d(ModernGLRenderer):
 
 
 class ModernGLColouredTriMeshViewer3d(ModernGLRenderer):
-    def __init__(self, figure_id, new_figure, points, trilist, colour_per_point):
+    def __init__(
+        self,
+        figure_id: FigureId,
+        new_figure: bool,
+        points: NDArray[Any],
+        trilist: NDArray[Any],
+        colour_per_point: NDArray[Any],
+    ) -> None:
         super().__init__(figure_id, new_figure)
         self.points, self.trilist, self.colour_per_point = (
             points,
@@ -464,18 +560,18 @@ class ModernGLColouredTriMeshViewer3d(ModernGLRenderer):
 
     def render(
         self,
-        mesh_type="surface",
-        ambient_light=0.0,
-        specular_light=0.0,
-        normals=None,
-        normals_colour="k",
-        normals_line_width=2,
-        normals_marker_style="2darrow",
-        normals_marker_resolution=8,
-        normals_marker_size=None,
-        step=None,
-        alpha=1.0,
-    ):
+        mesh_type: str = "surface",
+        ambient_light: float = 0.0,
+        specular_light: float = 0.0,
+        normals: NDArray[Any] | None = None,
+        normals_colour: Colour | None = "k",
+        normals_line_width: float = 2,
+        normals_marker_style: str = "2darrow",
+        normals_marker_resolution: int = 8,
+        normals_marker_size: float | None = None,
+        step: int | None = None,
+        alpha: float = 1.0,
+    ) -> Self:
         _normals(
             self,
             normals,
@@ -501,8 +597,14 @@ class ModernGLColouredTriMeshViewer3d(ModernGLRenderer):
 
 class ModernGLTexturedTriMeshViewer3d(ModernGLRenderer):
     def __init__(
-        self, figure_id, new_figure, points, trilist, texture, tcoords_per_point
-    ):
+        self,
+        figure_id: FigureId,
+        new_figure: bool,
+        points: NDArray[Any],
+        trilist: NDArray[Any],
+        texture: Image,
+        tcoords_per_point: NDArray[Any],
+    ) -> None:
         super().__init__(figure_id, new_figure)
         self.points, self.trilist, self.texture, self.tcoords_per_point = (
             points,
@@ -513,18 +615,18 @@ class ModernGLTexturedTriMeshViewer3d(ModernGLRenderer):
 
     def render(
         self,
-        mesh_type="surface",
-        ambient_light=0.0,
-        specular_light=0.0,
-        normals=None,
-        normals_colour="k",
-        normals_line_width=2,
-        normals_marker_style="2darrow",
-        normals_marker_resolution=8,
-        normals_marker_size=None,
-        step=None,
-        alpha=1.0,
-    ):
+        mesh_type: str = "surface",
+        ambient_light: float = 0.0,
+        specular_light: float = 0.0,
+        normals: NDArray[Any] | None = None,
+        normals_colour: Colour | None = "k",
+        normals_line_width: float = 2,
+        normals_marker_style: str = "2darrow",
+        normals_marker_resolution: int = 8,
+        normals_marker_size: float | None = None,
+        step: int | None = None,
+        alpha: float = 1.0,
+    ) -> Self:
         _normals(
             self,
             normals,
@@ -555,7 +657,13 @@ class ModernGLTexturedTriMeshViewer3d(ModernGLRenderer):
 class ModernGLSurfaceViewer3d(ModernGLRenderer):
     """A 2D array drawn as a height field (``mlab.surf``): rows and columns are x and y, the values are z and the colour."""
 
-    def __init__(self, figure_id, new_figure, values, mask=None):
+    def __init__(
+        self,
+        figure_id: FigureId,
+        new_figure: bool,
+        values: ArrayLike,
+        mask: ArrayLike | None = None,
+    ) -> None:
         super().__init__(figure_id, new_figure)
         values = np.array(values, dtype=float)
         if mask is not None:
@@ -564,17 +672,17 @@ class ModernGLSurfaceViewer3d(ModernGLRenderer):
 
     def render(
         self,
-        cmap="jet",
-        warp_scale="auto",
-        mesh_type="surface",
-        line_width=1.0,
-        alpha=1.0,
-        scalar_range=None,
-        colorbar=False,
-        colorbar_title=None,
-        statistics=None,
-        **kwargs,
-    ):
+        cmap: str = "jet",
+        warp_scale: float | str = "auto",
+        mesh_type: str = "surface",
+        line_width: float = 1.0,
+        alpha: float = 1.0,
+        scalar_range: tuple[float, float] | None = None,
+        colorbar: bool = False,
+        colorbar_title: str | None = None,
+        statistics: Sequence[str] | None = None,
+        **kwargs: Any,
+    ) -> Self:
         """``warp_scale='auto'`` gives the z extent 0.3 * (x span + y span), like Mayavi; a number scales the values.
         ``colorbar`` adds a colour bar; ``statistics`` is a list of names (mean, std, min, max, median, rms) printed in a corner."""
         from .viewer.colormap import scalars_to_colours, statistics_lines
@@ -622,34 +730,40 @@ class ModernGLSurfaceViewer3d(ModernGLRenderer):
 
 
 class ModernGLLandmarkViewer3d(ModernGLRenderer):
-    def __init__(self, figure_id, new_figure, group, landmark_group):
+    def __init__(
+        self,
+        figure_id: FigureId,
+        new_figure: bool,
+        group: str | None,
+        landmark_group: LabelledPointUndirectedGraph,
+    ) -> None:
         super().__init__(figure_id, new_figure)
         self.group, self.landmark_group = group, landmark_group
 
     def render(
         self,
-        render_lines=True,
-        line_colour="r",
-        line_width=2,
-        render_markers=True,
-        marker_style="sphere",
-        marker_size=None,
-        marker_colour="r",
-        marker_resolution=8,
-        step=None,
-        alpha=1.0,
-        render_numbering=False,
-        numbers_colour="k",
-        numbers_size=None,
-    ):
+        render_lines: bool = True,
+        line_colour: Colour | Sequence[Colour] | None = "r",
+        line_width: float = 2,
+        render_markers: bool = True,
+        marker_style: str = "sphere",
+        marker_size: float | None = None,
+        marker_colour: Colour | Sequence[Colour] | None = "r",
+        marker_resolution: int = 8,
+        step: int | None = None,
+        alpha: float = 1.0,
+        render_numbering: bool = False,
+        numbers_colour: Colour | None = "k",
+        numbers_size: float | None = None,
+    ) -> Self:
         n_labels = self.landmark_group.n_labels
-        line_colour = _check_colours_list(
+        line_colours = _check_colours_list(
             render_lines,
             line_colour,
             n_labels,
             "Must pass a list of line colours with length n_labels or a single line colour for all labels.",
         )
-        marker_colour = _check_colours_list(
+        marker_colours = _check_colours_list(
             render_markers,
             marker_colour,
             n_labels,
@@ -662,12 +776,12 @@ class ModernGLLandmarkViewer3d(ModernGLRenderer):
                 figure_id=self.figure_id,
                 new_figure=False,
                 render_lines=render_lines,
-                line_colour=line_colour[i],
+                line_colour=line_colours[i],
                 line_width=line_width,
                 render_markers=render_markers,
                 marker_style=marker_style,
                 marker_size=marker_size,
-                marker_colour=marker_colour[i],
+                marker_colour=marker_colours[i],
                 marker_resolution=marker_resolution,
                 step=step,
                 alpha=alpha,

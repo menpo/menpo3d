@@ -1,3 +1,10 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from menpo.model.pca import PCAModel
+
 from types import SimpleNamespace
 
 import numpy as np
@@ -20,7 +27,9 @@ def a_morphable_model():
     )
 
 
-def test_trimmed_copy_trims_the_shape_and_texture_models_and_leaves_the_model_alone():
+def test_trimmed_copy_trims_the_shape_and_texture_models_and_leaves_the_model_alone() -> (
+    None
+):
     mm = a_morphable_model()
     small = trimmed_copy(mm, n_shape=3, n_texture=2)
     assert small.shape_model.n_components == 3 and small.texture_model.n_components == 2
@@ -29,7 +38,7 @@ def test_trimmed_copy_trims_the_shape_and_texture_models_and_leaves_the_model_al
     assert np.shares_memory(small.shape_model.components, mm.shape_model.components)
 
 
-def test_trimmed_copy_none_gives_new_models_with_all_the_components():
+def test_trimmed_copy_none_gives_new_models_with_all_the_components() -> None:
     mm = a_morphable_model()
     small = trimmed_copy(mm)
     assert (
@@ -39,7 +48,7 @@ def test_trimmed_copy_none_gives_new_models_with_all_the_components():
     assert small.shape_model.n_components == 7
 
 
-def test_a_copy_per_scale_with_different_numbers():
+def test_a_copy_per_scale_with_different_numbers() -> None:
     mm = a_morphable_model()
     scales = [trimmed_copy(mm, n_shape=n, n_texture=n) for n in (2, 5)]
     assert [s.shape_model.n_components for s in scales] == [2, 5]

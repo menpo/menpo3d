@@ -1,3 +1,10 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
 import warnings
 
 import numpy as np
@@ -17,7 +24,9 @@ TRILIST = np.arange(6).reshape(2, 3)
 TCOORDS = np.array([[0, 0], [1, 0], [0, 1], [1, 0], [1, 1], [0, 1]], dtype=np.float32)
 
 
-def test_merging_a_trimesh_gives_the_four_positions_in_order_of_first_appearance():
+def test_merging_a_trimesh_gives_the_four_positions_in_order_of_first_appearance() -> (
+    None
+):
     merged = merge_duplicate_points(TriMesh(CORNERS, TRILIST))
     assert type(merged) is TriMesh
     np.testing.assert_array_equal(
@@ -26,7 +35,7 @@ def test_merging_a_trimesh_gives_the_four_positions_in_order_of_first_appearance
     np.testing.assert_array_equal(merged.trilist, [[0, 1, 2], [1, 3, 2]])
 
 
-def test_the_surface_is_the_same_after_merging():
+def test_the_surface_is_the_same_after_merging() -> None:
     mesh = TriMesh(CORNERS, TRILIST)
     merged = merge_duplicate_points(mesh)
     np.testing.assert_array_equal(
@@ -34,7 +43,7 @@ def test_the_surface_is_the_same_after_merging():
     )
 
 
-def test_the_mesh_is_not_changed_and_the_result_shares_nothing_with_it():
+def test_the_mesh_is_not_changed_and_the_result_shares_nothing_with_it() -> None:
     mesh = TriMesh(CORNERS.copy(), TRILIST.copy())
     merged = merge_duplicate_points(mesh)
     np.testing.assert_array_equal(mesh.points, CORNERS)
@@ -42,7 +51,7 @@ def test_the_mesh_is_not_changed_and_the_result_shares_nothing_with_it():
     assert not np.shares_memory(merged.points, mesh.points)
 
 
-def test_a_textured_mesh_keeps_its_seams():
+def test_a_textured_mesh_keeps_its_seams() -> None:
     # the shared corner (1, 0, 0) has the same texture coordinate: merged. A
     # position with two different texture coordinates is not.
     tcoords = TCOORDS.copy()
@@ -64,7 +73,7 @@ def test_a_textured_mesh_keeps_its_seams():
     np.testing.assert_array_equal(merged.texture.pixels, mesh.texture.pixels)
 
 
-def test_a_coloured_mesh_keeps_its_colours():
+def test_a_coloured_mesh_keeps_its_colours() -> None:
     colours = np.array(
         [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 1, 0], [1, 1, 0], [0, 0, 1]], float
     )
@@ -89,7 +98,7 @@ def test_landmarks_and_path_are_kept():
     assert merged.landmarks is not mesh.landmarks
 
 
-def test_the_index_says_where_every_point_went():
+def test_the_index_says_where_every_point_went() -> None:
     mesh = TriMesh(CORNERS, TRILIST)
     merged, index = merge_duplicate_points(mesh, return_index=True)
     np.testing.assert_array_equal(index, [0, 1, 2, 1, 3, 2])
@@ -109,12 +118,12 @@ def test_a_mesh_without_duplicates_is_unchanged_and_zero_negative_zero_are_one()
     np.testing.assert_array_equal(again.trilist, clean.trilist)
 
 
-def test_a_point_cloud_is_a_value_error():
+def test_a_point_cloud_is_a_value_error() -> None:
     with pytest.raises(ValueError, match="triangle list"):
         merge_duplicate_points(PointCloud(CORNERS))
 
 
-def test_points_no_triangle_uses_are_kept():
+def test_points_no_triangle_uses_are_kept() -> None:
     mesh = TriMesh(
         np.vstack([CORNERS, [[5, 5, 5]]]), TRILIST
     )  # the last point is in no triangle
@@ -123,7 +132,7 @@ def test_points_no_triangle_uses_are_kept():
 
 
 # ---- the OBJ importer says when it is needed, and the helper cleans james.obj
-def test_importing_a_per_face_obj_warns_and_points_at_the_helper(tmp_path):
+def test_importing_a_per_face_obj_warns_and_points_at_the_helper(tmp_path) -> None:
     obj = tmp_path / "square.obj"
     obj.write_text(
         "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\n"
@@ -141,7 +150,7 @@ def test_importing_a_per_face_obj_warns_and_points_at_the_helper(tmp_path):
     assert merge_duplicate_points(mesh).n_points == 4
 
 
-def test_importing_an_obj_that_needs_no_merging_does_not_warn(tmp_path):
+def test_importing_an_obj_that_needs_no_merging_does_not_warn(tmp_path: Path) -> None:
     obj = tmp_path / "plain.obj"
     obj.write_text("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n")
     with warnings.catch_warnings():
@@ -150,7 +159,9 @@ def test_importing_an_obj_that_needs_no_merging_does_not_warn(tmp_path):
     assert mesh.n_points == 3
 
 
-def test_the_builtin_james_mesh_goes_from_three_points_per_triangle_to_its_vertices():
+def test_the_builtin_james_mesh_goes_from_three_points_per_triangle_to_its_vertices() -> (
+    None
+):
     with pytest.warns(UserWarning, match="merge_duplicate_points"):
         james = m3io.import_builtin_asset.james_obj()
     assert james.n_points == 3 * james.n_tris

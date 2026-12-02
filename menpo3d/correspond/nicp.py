@@ -1,3 +1,14 @@
+from __future__ import annotations
+
+from typing import Any, Literal, TYPE_CHECKING, TextIO, cast, overload
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, Sequence
+    from menpo.model import PCAModel
+    from menpo.shape import LabelledPointUndirectedGraph
+    from menpo.transform import Homogeneous
+    from numpy.typing import NDArray
+
 import os
 import sys
 import warnings
@@ -11,13 +22,15 @@ from menpo3d.morphablemodel.shapemodel import ShapeModel
 from menpo3d.closest_point import ClosestPointLocator
 
 
-def _flush_all_stdout():
+def _flush_all_stdout() -> None:
     # what was written is in the buffers of Python's streams and of the C
     # library (what CHOLMOD / METIS print): flush them while the descriptor
     # still points where it should, or it comes out after the redirection ended
-    for stream in (sys.stdout, sys.__stdout__):
+    streams: tuple[TextIO | None, ...] = (sys.stdout, sys.__stdout__)
+    for stream in streams:
         try:
-            stream.flush()
+            if stream is not None:  # sys.__stdout__ is None without a console
+                stream.flush()
         except (AttributeError, ValueError):
             pass
     try:
@@ -32,7 +45,7 @@ def _flush_all_stdout():
 
 
 @contextmanager
-def stdout_redirected(to=os.devnull):
+def stdout_redirected(to: str = os.devnull) -> Iterator[None]:
     r"""
     Sends what low-level code writes to the standard output of the process
     (file descriptor 1, e.g. the prints of a C library) to ``to`` while the
@@ -67,15 +80,21 @@ def stdout_redirected(to=os.devnull):
 try:
     try:
         # First try the newer scikit-sparse namespace
-        from sksparse.cholmod import cholesky_AAt as _cholesky_AAt
+        from sksparse.cholmod import (  # type: ignore[import-not-found]  # optional dependency
+            cholesky_AAt as _cholesky_AAt,
+        )
     except ImportError:
         # Fall back to the older scikits.sparse namespace
-        from scikits.sparse.cholmod import cholesky_AAt as _cholesky_AAt
+        from scikits.sparse.cholmod import (  # type: ignore[import-not-found]  # optional dependency
+            cholesky_AAt as _cholesky_AAt,
+        )
 except ImportError:
     _cholesky_AAt = None
 
 
-def spsolve(sparse_X, dense_b, damping=0.0):
+def spsolve(
+    sparse_X: sp.csr_matrix, dense_b: sp.csr_matrix, damping: float = 0.0
+) -> NDArray[Any]:
     r"""
     Solves the least squares problem ``min |X x - b|`` through its normal
     equations ``(X^T X + damping * I) x = X^T b``.
@@ -109,7 +128,7 @@ def spsolve(sparse_X, dense_b, damping=0.0):
     return scipy_spsolve(normal, sparse_X.T.dot(dense_b)).toarray()
 
 
-def node_arc_incidence_matrix(source):
+def node_arc_incidence_matrix(source: TriMesh) -> tuple[sp.coo_matrix, NDArray[Any]]:
     unique_edge_pairs = source.unique_edge_indices()
     m = unique_edge_pairs.shape[0]
 
@@ -120,7 +139,13 @@ def node_arc_incidence_matrix(source):
     return sp.coo_matrix((data, (row, col))), unique_edge_pairs
 
 
-def validate_weights(label, weights, n_points, n_iterations=None, verbose=False):
+def validate_weights(
+    label: str,
+    weights: Sequence[Any],
+    n_points: float,
+    n_iterations: float | None = None,
+    verbose: bool = False,
+) -> None:
     if n_iterations is not None and len(weights) != n_iterations:
         raise ValueError(
             "Invalid {label}: - due to other weights there are "
@@ -152,18 +177,45 @@ def validate_weights(label, weights, n_points, n_iterations=None, verbose=False)
         )
 
 
+@overload
 def non_rigid_icp(
-    source,
-    target,
-    eps=1e-3,
-    landmark_group=None,
-    stiffness_weights=None,
-    data_weights=None,
-    landmark_weights=None,
-    damping=0.0,
-    generate_instances=False,
-    verbose=False,
-):
+    source: TriMesh,
+    target: TriMesh,
+    eps: float = ...,
+    landmark_group: str | None = ...,
+    stiffness_weights: Sequence[float | NDArray[Any]] | None = ...,
+    data_weights: Sequence[float | NDArray[Any] | None] | None = ...,
+    landmark_weights: Sequence[float | None] | None = ...,
+    damping: float = ...,
+    generate_instances: Literal[False] = ...,
+    verbose: bool = ...,
+) -> TriMesh: ...
+@overload
+def non_rigid_icp(
+    source: TriMesh,
+    target: TriMesh,
+    eps: float = ...,
+    landmark_group: str | None = ...,
+    stiffness_weights: Sequence[float | NDArray[Any]] | None = ...,
+    data_weights: Sequence[float | NDArray[Any] | None] | None = ...,
+    landmark_weights: Sequence[float | None] | None = ...,
+    damping: float = ...,
+    *,
+    generate_instances: Literal[True],
+    verbose: bool = ...,
+) -> Iterator[tuple[TriMesh, dict[str, Any]]]: ...
+def non_rigid_icp(
+    source: TriMesh,
+    target: TriMesh,
+    eps: float = 1e-3,
+    landmark_group: str | None = None,
+    stiffness_weights: Sequence[float | NDArray[Any]] | None = None,
+    data_weights: Sequence[float | NDArray[Any] | None] | None = None,
+    landmark_weights: Sequence[float | None] | None = None,
+    damping: float = 0.0,
+    generate_instances: bool = False,
+    verbose: bool = False,
+) -> TriMesh | Iterator[tuple[TriMesh, dict[str, Any]]]:
     r"""
     Non-rigid ICP: deforms the ``source`` trimesh to align optimally with the
     ``target``.
@@ -193,19 +245,48 @@ def non_rigid_icp(
     return non_rigid_icp_generator_handler(generator, generate_instances)
 
 
+@overload
 def active_non_rigid_icp(
-    model,
-    target,
-    eps=1e-3,
-    stiffness_weights=None,
-    data_weights=None,
-    landmark_group=None,
-    landmark_weights=None,
-    model_mean_landmarks=None,
-    damping=0.0,
-    generate_instances=False,
-    verbose=False,
-):
+    model: PCAModel,
+    target: TriMesh,
+    eps: float = ...,
+    stiffness_weights: Sequence[float | NDArray[Any]] | None = ...,
+    data_weights: Sequence[float | NDArray[Any] | None] | None = ...,
+    landmark_group: str | None = ...,
+    landmark_weights: Sequence[float | None] | None = ...,
+    model_mean_landmarks: LabelledPointUndirectedGraph | PointCloud | None = ...,
+    damping: float = ...,
+    generate_instances: Literal[False] = ...,
+    verbose: bool = ...,
+) -> TriMesh: ...
+@overload
+def active_non_rigid_icp(
+    model: PCAModel,
+    target: TriMesh,
+    eps: float = ...,
+    stiffness_weights: Sequence[float | NDArray[Any]] | None = ...,
+    data_weights: Sequence[float | NDArray[Any] | None] | None = ...,
+    landmark_group: str | None = ...,
+    landmark_weights: Sequence[float | None] | None = ...,
+    model_mean_landmarks: LabelledPointUndirectedGraph | PointCloud | None = ...,
+    damping: float = ...,
+    *,
+    generate_instances: Literal[True],
+    verbose: bool = ...,
+) -> Iterator[tuple[TriMesh, dict[str, Any]]]: ...
+def active_non_rigid_icp(
+    model: PCAModel,
+    target: TriMesh,
+    eps: float = 1e-3,
+    stiffness_weights: Sequence[float | NDArray[Any]] | None = None,
+    data_weights: Sequence[float | NDArray[Any] | None] | None = None,
+    landmark_group: str | None = None,
+    landmark_weights: Sequence[float | None] | None = None,
+    model_mean_landmarks: LabelledPointUndirectedGraph | PointCloud | None = None,
+    damping: float = 0.0,
+    generate_instances: bool = False,
+    verbose: bool = False,
+) -> TriMesh | Iterator[tuple[TriMesh, dict[str, Any]]]:
     r"""
     Non-rigid ICP: deforms the ``source`` trimesh to align optimally with the
     ``target``.
@@ -218,7 +299,8 @@ def active_non_rigid_icp(
     or warns. A small value, e.g. ``1e-6``, makes them solvable at the cost of
     pulling the transforms towards zero by that much.
     """
-    model_mean = model.mean()
+    # menpo types the mean and instances of a PCAModel as Vectorizable; here they are meshes
+    model_mean = cast("TriMesh", model.mean())
 
     if landmark_group is not None:
         # user better have provided model landmarks!
@@ -244,7 +326,7 @@ def active_non_rigid_icp(
 
         # use these weights on the dense shape model to generate an improved
         # instance
-        source = model.instance(weights)
+        source = cast("TriMesh", model.instance(weights))
 
         # update the source landmarks (for the alignment below)
         source.landmarks[landmark_group] = PointCloud(source.points[model_lms_index])
@@ -253,8 +335,8 @@ def active_non_rigid_icp(
         source = model_mean
 
     # project onto the shape model to restrict the basis
-    def project_onto_model(instance):
-        return model.reconstruct(instance)
+    def project_onto_model(instance: TriMesh) -> TriMesh:
+        return cast("TriMesh", model.reconstruct(instance))
 
     # call the generator version of NICP, always returning a generator
     generator = non_rigid_icp_generator(
@@ -274,7 +356,23 @@ def active_non_rigid_icp(
     return non_rigid_icp_generator_handler(generator, generate_instances)
 
 
-def non_rigid_icp_generator_handler(generator, generate_instances):
+@overload
+def non_rigid_icp_generator_handler(
+    generator: Iterator[tuple[TriMesh, dict[str, Any]]],
+    generate_instances: Literal[False],
+) -> TriMesh: ...
+@overload
+def non_rigid_icp_generator_handler(
+    generator: Iterator[tuple[TriMesh, dict[str, Any]]],
+    generate_instances: Literal[True],
+) -> Iterator[tuple[TriMesh, dict[str, Any]]]: ...
+@overload
+def non_rigid_icp_generator_handler(
+    generator: Iterator[tuple[TriMesh, dict[str, Any]]], generate_instances: bool
+) -> TriMesh | Iterator[tuple[TriMesh, dict[str, Any]]]: ...
+def non_rigid_icp_generator_handler(
+    generator: Iterator[tuple[TriMesh, dict[str, Any]]], generate_instances: bool
+) -> TriMesh | Iterator[tuple[TriMesh, dict[str, Any]]]:
     if generate_instances:
         # the user wants to inspect results per-iteration - return the iterator
         # directly to them
@@ -290,17 +388,17 @@ def non_rigid_icp_generator_handler(generator, generate_instances):
 
 
 def non_rigid_icp_generator(
-    source,
-    target,
-    eps=1e-3,
-    stiffness_weights=None,
-    data_weights=None,
-    landmark_group=None,
-    landmark_weights=None,
-    v_i_update_func=None,
-    damping=0.0,
-    verbose=False,
-):
+    source: TriMesh,
+    target: TriMesh,
+    eps: float = 1e-3,
+    stiffness_weights: Sequence[float | NDArray[Any]] | None = None,
+    data_weights: Sequence[float | NDArray[Any] | None] | None = None,
+    landmark_group: str | None = None,
+    landmark_weights: Sequence[float | None] | None = None,
+    v_i_update_func: Callable[[TriMesh], TriMesh] | None = None,
+    damping: float = 0.0,
+    verbose: bool = False,
+) -> Iterator[tuple[TriMesh, dict[str, Any]]]:
     r"""
     Deforms the source trimesh to align optimally with the target (a generator
     that yields the result of every iteration).
@@ -335,7 +433,9 @@ def non_rigid_icp_generator(
     # so the user can use whatever scale they prefer.
     tr = Translation(-1 * source.centre())
     sc = UniformScale(1.0 / np.sqrt(np.sum(source.range() ** 2)), 3)
-    prepare = tr.compose_before(sc)
+    # a Translation composed with a UniformScale is a Similarity (menpo types
+    # compose_before as returning any ComposableTransform)
+    prepare = cast("Homogeneous", tr.compose_before(sc))
 
     source = prepare.apply(source)
     target = prepare.apply(target)
@@ -455,8 +555,7 @@ def non_rigid_icp_generator(
     for i, (alpha, beta, gamma) in enumerate(
         zip(stiffness_weights, landmark_weights, data_weights), 1
     ):
-        alpha_is_per_vertex = isinstance(alpha, np.ndarray)
-        if alpha_is_per_vertex:
+        if isinstance(alpha, np.ndarray):
             # stiffness is provided per-vertex
             if alpha.shape[0] != source.n_points:
                 raise ValueError()
@@ -471,7 +570,7 @@ def non_rigid_icp_generator(
         if verbose:
             a_str = (
                 alpha
-                if not alpha_is_per_vertex
+                if not isinstance(alpha, np.ndarray)
                 else "min: {:.2f}, max: {:.2f}".format(alpha.min(), alpha.max())
             )
             i_str = "{}/{}: stiffness: {}".format(i, len(stiffness_weights), a_str)

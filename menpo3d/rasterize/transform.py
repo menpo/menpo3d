@@ -1,10 +1,19 @@
-from functools import reduce
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from menpo.transform import Homogeneous, NonUniformScale, Scale, Translation
 
+if TYPE_CHECKING:
+    from menpo.shape.pointcloud import PointCloud
+    from menpo.transform.base import ComposableTransform
+    from menpo.transform.homogeneous.affine import Affine
 
-def gl_lookat_transform(invert_y_axis=True, invert_z_axis=True):
+
+def gl_lookat_transform(
+    invert_y_axis: bool = True, invert_z_axis: bool = True
+) -> Homogeneous:
     """
     Equivalent to rotating y by 180, then rotating z by 180 if both invert_y_axis
     and invert_z_axis and True, then it simulates calling gluLookAt to
@@ -30,7 +39,7 @@ def gl_lookat_transform(invert_y_axis=True, invert_z_axis=True):
     return Homogeneous(axes_flip_matrix)
 
 
-def flip_xy_yx():
+def flip_xy_yx() -> Homogeneous:
     r"""
     Return a :map`Homogeneous` that flips the x and y axes.
 
@@ -44,7 +53,7 @@ def flip_xy_yx():
     )
 
 
-def dims_3to2():
+def dims_3to2() -> Homogeneous:
     r"""
     Return a :map`Homogeneous` that strips off the 3D axis of a 3D shape
     leaving just the first two axes.
@@ -57,7 +66,7 @@ def dims_3to2():
     return Homogeneous(np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1]]))
 
 
-def dims_2to3(x=0):
+def dims_2to3(x: float = 0) -> Homogeneous:
     r"""
     Return a :map`Homogeneous` that adds on a 3rd axis to a 2D shape.
 
@@ -74,7 +83,9 @@ def dims_2to3(x=0):
     return Homogeneous(np.array([[1, 0, 0], [0, 1, 0], [0, 0, x], [0, 0, 1]]))
 
 
-def model_to_clip_transform(points, xy_scale=0.9, z_scale=0.3):
+def model_to_clip_transform(
+    points: PointCloud, xy_scale: float = 0.9, z_scale: float = 0.3
+) -> Homogeneous:
     r"""
     Produces an Affine Transform which centres and scales 3D points to fit
     into the OpenGL clipping space ([-1, 1], [-1, 1], [1, 1-]). This can be
@@ -117,10 +128,15 @@ def model_to_clip_transform(points, xy_scale=0.9, z_scale=0.3):
     # all dims) but we must invert the z axis so depth buffering is correctly
     # applied.
     b_scale = NonUniformScale([xy_scale, xy_scale, -z_scale])
-    return center.compose_before(scale.pseudoinverse()).compose_before(b_scale)
+    # composing homogeneous transforms gives a Homogeneous, but menpo types
+    # compose_before as returning any ComposableTransform
+    return cast(
+        "Homogeneous",
+        center.compose_before(scale.pseudoinverse()).compose_before(b_scale),
+    )
 
 
-def clip_to_image_transform(width, height):
+def clip_to_image_transform(width: int, height: int) -> Homogeneous:
     r"""
     Affine transform that converts 3D clip space coordinates into 2D image
     space coordinates. Note that the z axis of the clip space coordinates is
@@ -142,29 +158,33 @@ def clip_to_image_transform(width, height):
     # 1. Remove the z axis from the clip space
     rem_z = dims_3to2()
     # 2. invert the y direction (up becomes down)
-    invert_y = Scale([1, -1])
+    invert_y = Scale(np.array([1, -1]))
     # 3. [-1, 1] [-1, 1] -> [0, 2] [0, 2]
     t = Translation([1, 1])
     # 4. [0, 2] [0, 2] -> [0, 1] [0, 1]
     unit_scale = Scale(0.5, n_dims=2)
     # 5. [0, 1] [0, 1] -> [0, w - 1] [0, h - 1]
-    im_scale = Scale([width - 1, height - 1])
+    im_scale = Scale(np.array([width - 1, height - 1]))
     # 6. [0, w] [0, h] -> [0, h] [0, w]
     xy_yx = Homogeneous(np.array([[0, 1, 0], [1, 0, 0], [0, 0, 1]], dtype=np.float64))
     # reduce the full transform chain to a single affine matrix
     transforms = [rem_z, invert_y, t, unit_scale, im_scale, xy_yx]
-    return reduce(lambda a, b: a.compose_before(b), transforms)
+    # reduce the chain by composing in order; see model_to_clip_transform for the cast
+    chain: ComposableTransform = transforms[0]
+    for transform in transforms[1:]:
+        chain = chain.compose_before(transform)
+    return cast("Homogeneous", chain)
 
 
 def opengl_clip_matrix(
-    intrinsic_matrix,
-    image_width,
-    image_height,
-    near_plane,
-    far_plane,
-    invert_y_axis=True,
-    invert_z_axis=True,
-):
+    intrinsic_matrix: Homogeneous,
+    image_width: int,
+    image_height: int,
+    near_plane: float,
+    far_plane: float,
+    invert_y_axis: bool = True,
+    invert_z_axis: bool = True,
+) -> Homogeneous:
     """
     Build the transformation matrix that can project points into the OpenGL
     "clip space". Note that we take the convention following OpenGL and thus
@@ -240,17 +260,18 @@ def opengl_clip_matrix(
         invert_y_axis=invert_y_axis, invert_z_axis=invert_z_axis
     )
 
-    return lookat.compose_before(clip_matrix)
+    # see model_to_clip_transform for the cast
+    return cast("Homogeneous", lookat.compose_before(clip_matrix))
 
 
 def opengl_clip_matrix_from_mesh(
-    intrinsic_matrix,
-    image_width,
-    image_height,
-    mesh,
-    invert_y_axis=True,
-    invert_z_axis=True,
-):
+    intrinsic_matrix: Homogeneous,
+    image_width: int,
+    image_height: int,
+    mesh: PointCloud,
+    invert_y_axis: bool = True,
+    invert_z_axis: bool = True,
+) -> Homogeneous:
     r"""
     See documentation for ``opengl_clip_matrix`` for more information. This uses
     the mesh to define the near and far planes.
@@ -292,7 +313,7 @@ def opengl_clip_matrix_from_mesh(
     )
 
 
-def estimate_near_and_far_planes(mesh):
+def estimate_near_and_far_planes(mesh: PointCloud) -> tuple[float, float]:
     """
     Identify how far and near the mesh is in "eye space". We want to ensure that the
     near and far planes are set such that all of the mesh is displayed.
