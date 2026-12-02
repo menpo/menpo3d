@@ -43,7 +43,7 @@ dev = ["pytest>=8", "pytest-mock>=3", "ruff", "mypy", "scipy-stubs", "opencv-pyt
 include = ["menpo3d*"]
 
 [tool.setuptools.package-data]
-menpo3d = ["data/*", "io/*.json", "rasterize/shaders/per_vertex/*", "rasterize/shaders/texture/*"]
+menpo3d = ["data/*", "io/*.json", "rasterize/shaders/per_vertex/*", "rasterize/shaders/texture/*", "py.typed"]
 
 [tool.setuptools_scm]
 # Version comes from the vX.Y.Z git tag; the generated file replaces the old vendored miniver.
