@@ -220,7 +220,7 @@ def import_meshes(
     ValueError
         If no meshes are found at the provided glob.
     """
-    kwargs = {"texture": textures}
+    kwargs = {"texture_resolver": same_name_texture if textures else None}
     return _import_glob_lazy_list(
         pattern,
         mesh_types,

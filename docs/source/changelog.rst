@@ -38,6 +38,11 @@ New:
 
 Fixed:
 
+- ``export_textured_mesh`` passes its keyword arguments (such as ``binary=True`` for a PLY)
+  on to the mesh exporter. They were dropped.
+- ``import_meshes`` loads the texture that sits next to a mesh, as ``import_mesh`` does, and
+  ``textures=False`` now skips it. The argument was passed under a name the importers do not
+  read, so no texture was ever loaded.
 - NICP no longer hangs in a Jupyter notebook: hiding the prints of METIS closed
   ``sys.stdout``, which hangs in ipykernel 6. It redirects the file descriptor and restores
   it (`#99`_).

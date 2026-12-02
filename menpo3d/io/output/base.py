@@ -193,7 +193,7 @@ def export_textured_mesh(
         file_path,
         extension=extension,
         overwrite=overwrite,
-        exporter_kwargs=kwargs,
+        **kwargs,
     )
 
     # Put the image next to the mesh
