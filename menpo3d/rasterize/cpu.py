@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 import numpy as np
 from menpo.transform.piecewiseaffine.base import barycentric_vectors
-from menpo.image import BooleanImage, MaskedImage
+from menpo.image import MaskedImage
 from menpo3d.barycentric import barycentric_coordinate_interpolation
 
 
@@ -189,8 +189,8 @@ def rasterize_barycentric_coordinate_images(
     tri_indices_img[:, yx[:, 0], yx[:, 1]] = tri_indices
     bcoords_img[:, yx[:, 0], yx[:, 1]] = bcoords.T
 
-    mask = BooleanImage(mask_pixels)
+    # each image gets its own copy of the mask (copy=False keeps what it is given)
     return (
-        MaskedImage(bcoords_img, mask=mask.copy(), copy=False),
-        MaskedImage(tri_indices_img, mask=mask.copy(), copy=False),
+        MaskedImage(bcoords_img, mask=mask_pixels.copy(), copy=False),
+        MaskedImage(tri_indices_img, mask=mask_pixels.copy(), copy=False),
     )
