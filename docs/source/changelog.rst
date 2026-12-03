@@ -76,7 +76,8 @@ and ``Result.final_error`` / ``initial_error`` had no default for ``compute_erro
 The package ships ``py.typed`` (`#106`_): mypy and other type checkers use its annotations in the code that
 uses it.
 
-CI tests Python 3.11 and 3.15.
+CI tests Python 3.11 and 3.15. The ``test_export_landmark_ljson`` test writes a real file and reads it back,
+instead of expecting menpo to call ``json.dump``, which menpo 0.13 no longer does.
 
 The CPU rasterizer gives its masked images their mask as an array, not a ``BooleanImage`` (`#108`_): menpo is making
 ``BooleanImage`` a deprecated name for an ``Image`` of ``bool`` pixels (menpo/menpo#923). The images are the same,
