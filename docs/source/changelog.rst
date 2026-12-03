@@ -76,8 +76,13 @@ and ``Result.final_error`` / ``initial_error`` had no default for ``compute_erro
 The package ships ``py.typed`` (`#106`_): mypy and other type checkers use its annotations in the code that
 uses it.
 
+The CPU rasterizer gives its masked images their mask as an array, not a ``BooleanImage`` (`#108`_): menpo is making
+``BooleanImage`` a deprecated name for an ``Image`` of ``bool`` pixels (menpo/menpo#923). The images are the same,
+with menpo 0.13 before and after that change.
+
 Github Pull Requests
 ....................
+- `#108`_ The CPU rasterizer builds its masks without BooleanImage (@patricksnape)
 - `#106`_ Ship ``py.typed``, so that type checkers use the annotations (@patricksnape)
 - `#104`_ Annotate every function and check the types in CI (@patricksnape)
 - `#105`_ Fix six bugs found while typing (@patricksnape)
@@ -91,6 +96,7 @@ Github Pull Requests
 .. _#98: https://github.com/menpo/menpo3d/pull/98
 .. _#105: https://github.com/menpo/menpo3d/pull/105
 .. _#106: https://github.com/menpo/menpo3d/pull/106
+.. _#108: https://github.com/menpo/menpo3d/pull/108
 .. _#104: https://github.com/menpo/menpo3d/pull/104
 .. _#99: https://github.com/menpo/menpo3d/pull/99
 .. _#100: https://github.com/menpo/menpo3d/pull/100
