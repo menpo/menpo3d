@@ -37,7 +37,7 @@ Documentation = "https://menpo3d.readthedocs.io/en/stable/"
 override-dependencies = ["menpo>=0.13.0rc1"]
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-mock>=3", "ruff", "mypy", "scipy-stubs", "opencv-python-headless", "scene-streamer[notebook,h264,fast-jpeg]>=0.1", "moderngl-window>=3.1", "glfw>=2.6"]
+dev = ["pytest>=8", "pytest-mock>=3", "ruff", "mypy", "ty", "scipy-stubs", "opencv-python-headless", "scene-streamer[notebook,h264,fast-jpeg]>=0.1", "moderngl-window>=3.1", "glfw>=2.6"]
 
 [tool.setuptools.packages.find]
 include = ["menpo3d*"]
@@ -62,7 +62,7 @@ select = ["E9", "F"]
 ignore = ["F401", "F403", "F405", "F841"]
 
 [tool.mypy]
-python_version = "3.12"
+# no python_version: mypy checks against the Python it runs on, and CI runs it on every version we test
 files = ["menpo3d"]
 # the tests build odd arguments on purpose (a str for a number, a PointCloud for a mesh)
 exclude = ["_test\\.py$", "/test/"]
@@ -88,3 +88,17 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = ["menpo3d._version"]
 ignore_errors = true
+
+[tool.ty.src]
+include = ["menpo3d"]
+# the same files as mypy: not the tests, which build odd arguments on purpose
+exclude = ["menpo3d/_version.py", "**/*_test.py", "**/test/**"]
+
+[[tool.ty.overrides]]
+# the files hold no sparse variables, so loadmat's change of default for them makes no difference
+include = ["menpo3d/io/input/lsfm.py"]
+rules = { deprecated = "ignore" }
+
+[tool.ty.analysis]
+# optional dependencies, as in mypy's ignore_missing_imports above
+allowed-unresolved-imports = ["sksparse.**", "scikits.**", "cv2", "cv2.**", "menpowidgets.**", "mayavi.**", "vtk.**"]
