@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, TYPE_CHECKING
 
 import numpy as np
+from menpo.image import MaskedImage
 from menpo.shape import PointCloud, TriMesh, ColouredTriMesh, TexturedTriMesh
 
 if TYPE_CHECKING:
@@ -181,7 +182,7 @@ def sample_texture_with_barycentric_coordinates_texture(
         self, self.tcoords_pixel_scaled().points, bcoords, tri_indices
     )
     texture = self.texture
-    if hasattr(texture, "as_unmasked"):
+    if isinstance(texture, MaskedImage):
         # TODO this as_unmasked should not be needed, but it is (we can fall
         # off the texture at bcoords). This means the sampled texture contains
         # wrong (black) values.
@@ -190,19 +191,19 @@ def sample_texture_with_barycentric_coordinates_texture(
 
 
 # Patched onto menpo's mesh classes, which do not declare these attributes.
-TriMesh.snap_pointcloud_to_surface = snap_pointcloud_to_surface  # type: ignore[attr-defined]
-TriMesh.barycentric_coordinates_of_pointcloud = (  # type: ignore[attr-defined]
+TriMesh.snap_pointcloud_to_surface = snap_pointcloud_to_surface  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
+TriMesh.barycentric_coordinates_of_pointcloud = (  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
     barycentric_coordinates_of_pointcloud
 )
-TriMesh.barycentric_coordinate_interpolation = (  # type: ignore[attr-defined]
+TriMesh.barycentric_coordinate_interpolation = (  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
     barycentric_coordinate_interpolation
 )
-TriMesh.project_barycentric_coordinates = (  # type: ignore[attr-defined]
+TriMesh.project_barycentric_coordinates = (  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
     project_barycentric_coordinates
 )
-ColouredTriMesh.sample_texture_with_barycentric_coordinates = (  # type: ignore[attr-defined]
+ColouredTriMesh.sample_texture_with_barycentric_coordinates = (  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
     sample_texture_with_barycentric_coordinates_colour
 )
-TexturedTriMesh.sample_texture_with_barycentric_coordinates = (  # type: ignore[attr-defined]
+TexturedTriMesh.sample_texture_with_barycentric_coordinates = (  # type: ignore[attr-defined]  # ty: ignore[missing-attribute]
     sample_texture_with_barycentric_coordinates_texture
 )

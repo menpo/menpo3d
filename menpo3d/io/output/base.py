@@ -123,7 +123,7 @@ def export_mesh(
         # a file handle with a paths-only extension fails in Path(fp) there
         _export_paths_only(
             mesh,
-            fp,  # type: ignore[arg-type]
+            fp,  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
             mesh_types,
             extension,
             overwrite,

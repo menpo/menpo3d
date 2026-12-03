@@ -104,7 +104,7 @@ class NativeWindow:
     ) -> None:
         require_window()
         self.figure = figure
-        self.win = open_window(
+        self.win: Any = open_window(  # a moderngl_window BaseWindow; None once closed
             title or f"menpo3d - {figure.name}", figure.size, visible, backend
         )
         self.ctx = self.win.ctx

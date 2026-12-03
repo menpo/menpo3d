@@ -250,9 +250,7 @@ class SimultaneousForwardAdditive(LucasKanade):
         texture_parameters_per_iter = [texture_parameters]
         camera_per_iter = [camera]
         instance_per_iter = [instance.rescale_texture(0.0, 1.0)]
-        costs = None
-        if return_costs:
-            costs = []
+        costs: list[float] | None = [] if return_costs else None
 
         # Initialize iteration counter and epsilon
         k = 0
@@ -277,7 +275,7 @@ class SimultaneousForwardAdditive(LucasKanade):
             warped_uv = self.sample(instance_w, bcoords, vertex_indices)
             # sample_texture_with_barycentric_coordinates is patched onto the
             # meshes by menpo3d.barycentric
-            texture_uv = instance.sample_texture_with_barycentric_coordinates(  # type: ignore[union-attr]
+            texture_uv = instance.sample_texture_with_barycentric_coordinates(  # type: ignore[union-attr]  # ty: ignore[missing-attribute]
                 bcoords, tri_indices
             )
             texture_pc_uv = self.model.sample_texture_model(bcoords, tri_indices)
@@ -353,7 +351,7 @@ class SimultaneousForwardAdditive(LucasKanade):
                 hessian[:idx, :idx] += landmarks_prior_weight * sd_lms.dot(sd_lms.T)
                 sd_error[:idx] = landmarks_prior_weight * sd_lms.dot(lms_error)
 
-            if return_costs:
+            if costs is not None:
                 costs.append(
                     self.compute_cost(
                         img_error_uv,
@@ -550,9 +548,7 @@ class WibergForwardAdditive(LucasKanade):
         texture_parameters_per_iter = [texture_parameters]
         camera_per_iter = [camera]
         instance_per_iter = [instance.rescale_texture(0.0, 1.0)]
-        costs = None
-        if return_costs:
-            costs = []
+        costs: list[float] | None = [] if return_costs else None
 
         # Initialize iteration counter and epsilon
         k = 0
@@ -579,7 +575,7 @@ class WibergForwardAdditive(LucasKanade):
             texture_pc_uv = texture_pc_uv.reshape((-1, self.m))
             # patched onto the meshes by menpo3d.barycentric
             m_texture_uv = (
-                self.model.instance().sample_texture_with_barycentric_coordinates(  # type: ignore[union-attr]
+                self.model.instance().sample_texture_with_barycentric_coordinates(  # type: ignore[union-attr]  # ty: ignore[missing-attribute]
                     bcoords, tri_indices
                 )
             )
@@ -648,7 +644,7 @@ class WibergForwardAdditive(LucasKanade):
                 hessian[:idx, :idx] += landmarks_prior_weight * sd_lms.dot(sd_lms.T)
                 sd_error[:idx] = landmarks_prior_weight * sd_lms.dot(lms_error)
 
-            if return_costs:
+            if costs is not None:
                 costs.append(
                     self.compute_cost(
                         img_error_uv,

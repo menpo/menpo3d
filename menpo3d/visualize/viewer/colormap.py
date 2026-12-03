@@ -47,9 +47,9 @@ def statistics_lines(
     values: ArrayLike, names: Sequence[str] = ("mean", "std", "max")
 ) -> list[str]:
     """['mean 0.12', 'std 0.03', 'max 0.40'] over the finite values: the text that goes with a colour bar."""
-    values = np.asarray(values, dtype=float)
-    values = values[np.isfinite(values)]
-    if not len(values):
+    as_array = np.asarray(values, dtype=float)
+    finite = as_array[np.isfinite(as_array)]
+    if not len(finite):
         return []
     fns: dict[str, Any] = dict(
         mean=np.mean,
@@ -59,4 +59,4 @@ def statistics_lines(
         median=np.median,
         rms=lambda v: np.sqrt(np.mean(v**2)),
     )
-    return [f"{n} {fns[n](values):.3g}" for n in names]
+    return [f"{n} {fns[n](finite):.3g}" for n in names]

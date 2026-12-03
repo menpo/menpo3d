@@ -62,7 +62,9 @@ def _binary_facet_count(raw: bytes) -> int:
 
 def _read_binary(raw: bytes) -> NDArray[Any]:
     n_facets = _binary_facet_count(raw)
-    facets = np.frombuffer(raw, dtype=_BINARY_FACET, count=n_facets, offset=84)
+    facets: NDArray[Any] = np.frombuffer(  # a structured array
+        raw, dtype=_BINARY_FACET, count=n_facets, offset=84
+    )
     return facets["vertices"].reshape(-1, 3)
 
 

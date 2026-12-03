@@ -7,6 +7,8 @@ import numpy as np
 from menpo.base import name_of_callable, Copyable
 from menpo.shape import ColouredTriMesh, TexturedTriMesh, PointCloud
 
+from menpo3d.barycentric import barycentric_coordinate_interpolation
+
 if TYPE_CHECKING:
     from collections.abc import Callable
     from menpo.image.base import Image
@@ -432,9 +434,8 @@ class TexturedMorphableModel(MorphableModel):
         shape_template = self._shape_template
         texture_template = self.texture_model.template_instance
 
-        # barycentric_coordinate_interpolation is patched onto TriMesh by menpo3d.barycentric
-        sample_points_in_texture = shape_template.barycentric_coordinate_interpolation(  # type: ignore[attr-defined]
-            self.tcoords_pixel_scaled.points, bcoords, tri_indices
+        sample_points_in_texture = barycentric_coordinate_interpolation(
+            shape_template, self.tcoords_pixel_scaled.points, bcoords, tri_indices
         )
 
         to_index = sample_points_in_texture.round().astype(int)
