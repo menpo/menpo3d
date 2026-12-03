@@ -8,8 +8,8 @@ For releases before 0.10.0 see the `GitHub releases <https://github.com/menpo/me
 0.11.0 (unreleased)
 -------------------
 
-**Breaking changes.** menpo3d 0.11 needs **menpo >= 0.13**, whose PCA models never write
-to their own arrays (`#98`_):
+**Breaking changes.** menpo3d 0.11 needs **Python >= 3.11**, as menpo 0.13 does, and
+**menpo >= 0.13**, whose PCA models never write to their own arrays (`#98`_):
 
 - ``LucasKanadeMMFitter`` no longer deep-copies the morphable model for every scale: each
   scale gets a shallow copy whose shape and texture models are menpo's ``trim_components()``
@@ -75,6 +75,8 @@ and ``Result.final_error`` / ``initial_error`` had no default for ``compute_erro
 
 The package ships ``py.typed`` (`#106`_): mypy and other type checkers use its annotations in the code that
 uses it.
+
+CI tests Python 3.11 and 3.15.
 
 The CPU rasterizer gives its masked images their mask as an array, not a ``BooleanImage`` (`#108`_): menpo is making
 ``BooleanImage`` a deprecated name for an ``Image`` of ``bool`` pixels (menpo/menpo#923). The images are the same,
