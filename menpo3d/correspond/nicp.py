@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any, Literal, TYPE_CHECKING, TextIO, cast, overload
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Generator, Iterator, Sequence
     from menpo.model import PCAModel
     from menpo.shape import LabelledPointUndirectedGraph
     from menpo.transform import Homogeneous
@@ -45,7 +45,7 @@ def _flush_all_stdout() -> None:
 
 
 @contextmanager
-def stdout_redirected(to: str = os.devnull) -> Iterator[None]:
+def stdout_redirected(to: str = os.devnull) -> Generator[None, None, None]:
     r"""
     Sends what low-level code writes to the standard output of the process
     (file descriptor 1, e.g. the prints of a C library) to ``to`` while the
@@ -642,12 +642,14 @@ def non_rigid_icp_generator(
             D_s = sp.coo_matrix((data, (row, col)))
 
             to_stack_A = [alpha_M_kron_G_s, W_s.dot(D_s)]
-            to_stack_B = [
+            to_stack_B: list[NDArray[Any]] = [
                 np.zeros((alpha_M_kron_G_s.shape[0], n_dims)),
                 U * w_i[:, None],
             ]  # nullify nearest points by w_i
 
             if landmark_group is not None:
+                # landmark weights are given, or defaulted, whenever there is a landmark group
+                assert beta is not None
                 D_L = sp.coo_matrix(
                     (data[lm_mask], (row_lm, col_lm)), shape=(n_landmarks, D_s.shape[1])
                 )
@@ -655,7 +657,7 @@ def non_rigid_icp_generator(
                 to_stack_B.append(beta * U_L)
 
             A_s = sp.vstack(to_stack_A).tocsr()
-            B_s = sp.vstack(to_stack_B).tocsr()
+            B_s = sp.csr_matrix(np.vstack(to_stack_B))
             X = spsolve(A_s, B_s, damping=damping)
 
             # deform template

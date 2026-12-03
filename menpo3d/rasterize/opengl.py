@@ -19,7 +19,7 @@ from menpo.transform import Homogeneous
 from .transform import clip_to_image_transform
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator
     from typing import Concatenate
 
     from menpo.shape.mesh.textured import TexturedTriMesh
@@ -75,7 +75,9 @@ def _verify_opengl_homogeneous_matrix(matrix: NDArray[Any]) -> NDArray[np.float3
 
 
 @contextmanager
-def safe_release(obj: moderngl.VertexArray) -> Iterator[moderngl.VertexArray]:
+def safe_release(
+    obj: moderngl.VertexArray,
+) -> Generator[moderngl.VertexArray, None, None]:
     try:
         yield obj
     except:

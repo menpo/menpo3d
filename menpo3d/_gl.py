@@ -23,7 +23,7 @@ def create_context(backend: str | None = None) -> moderngl.Context:
         try:
             if choice:
                 # the moderngl stub types every **settings value as a dict; backend is a str
-                return moderngl.create_standalone_context(backend=choice)  # type: ignore[arg-type]
+                return moderngl.create_standalone_context(backend=choice)  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
             return moderngl.create_standalone_context()
         except Exception as error:  # noqa: BLE001 - no EGL device, no display, ...
             failures.append(f"{choice or 'default'}: {error}")

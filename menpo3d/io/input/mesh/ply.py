@@ -138,7 +138,7 @@ class _Reader:
             if block.size < count * width:
                 raise ValueError("The PLY file is truncated")
             block = block.reshape(count, width)
-            out = np.empty(count, dtype=dtype)
+            out: NDArray[Any] = np.empty(count, dtype=dtype)  # a structured array
             column = 0
             for name, _, shape in fields:
                 w = int(np.prod(shape)) if shape else 1
