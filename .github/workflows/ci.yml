@@ -27,11 +27,12 @@ jobs:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }   # setuptools-scm needs tags
       - uses: astral-sh/setup-uv@v5
+      # libx11-dev: glcontext (moderngl) has no Linux wheel for the newest Python, and its source build needs Xlib.h
       - name: Software OpenGL and a virtual display (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libxrender1
+          sudo apt-get install -y xvfb libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 libxrender1 libx11-dev
       - run: uv sync --python ${{ matrix.python }} --group dev
       # The OpenGL rasterizer tests skip when there is no OpenGL 3.3 context (Windows runners)
       - name: Tests (Linux)
