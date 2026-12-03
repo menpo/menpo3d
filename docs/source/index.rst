@@ -24,7 +24,7 @@ Installation
     pip install menpo3d
     conda install -c conda-forge menpo3d
 
-Menpo3D is pure Python and supports CPython 3.10 and later.
+Menpo3D is pure Python and supports CPython 3.11 and later.
 :func:`~menpo3d.correspond.solve_pnp` needs OpenCV
 (``pip install "menpo3d[opencv]"``).
 
