@@ -5,6 +5,8 @@ import os
 import tempfile
 from unittest.mock import MagicMock, PropertyMock, patch
 
+from numpy.testing import assert_allclose
+
 import menpo3d.io as mio
 
 test_obj = mio.import_builtin_asset("james.obj")
@@ -71,13 +73,8 @@ def test_export_mesh_ply_textured(mock_open, exists, PILImage, PIL):
         assert PILImage.fromarray.called
 
 
-@patch("menpo.io.output.landmark.json.dump")
-@patch("menpo3d.io.output.base.Path.exists")
-@patch("{}.open".format(__name__), create=True)
-def test_export_landmark_ljson(mock_open, exists, json_dump):
-    exists.return_value = False
-    fake_path = "/fake/fake.ljson"
-    with open(fake_path) as f:
-        type(f).name = PropertyMock(return_value=fake_path)
-        mio.export_landmark_file(test_lg, f, extension="ljson")
-    assert json_dump.called
+def test_export_landmark_ljson():
+    with _temporary_path(".ljson") as f:
+        mio.export_landmark_file(test_lg, f)
+        exported = mio.import_landmark_file(f)
+    assert_allclose(exported["LJSON"].points, test_lg["LJSON"].points)
