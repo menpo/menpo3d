@@ -82,7 +82,7 @@ module = ["menpo", "menpo.*"]
 follow_untyped_imports = true
 
 [[tool.mypy.overrides]]
-module = ["moderngl_window", "moderngl_window.*", "glfw", "glfw.*", "scene_streamer", "scene_streamer.*", "cv2", "cv2.*", "menpowidgets.*", "mayavi.*", "vtk.*"]
+module = ["moderngl_window", "moderngl_window.*", "glfw", "glfw.*", "scene_streamer", "scene_streamer.*", "cv2", "cv2.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
@@ -101,4 +101,4 @@ rules = { deprecated = "ignore" }
 
 [tool.ty.analysis]
 # optional dependencies, as in mypy's ignore_missing_imports above
-allowed-unresolved-imports = ["sksparse.**", "scikits.**", "cv2", "cv2.**", "menpowidgets.**", "mayavi.**", "vtk.**"]
+allowed-unresolved-imports = ["sksparse.**", "scikits.**", "cv2", "cv2.**"]
