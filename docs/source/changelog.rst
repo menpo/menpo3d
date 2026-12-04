@@ -66,7 +66,8 @@ change what a function returns are overloaded (``non_rigid_icp``, ``active_non_r
 The models are typed by their instances (`#111`_). A morphable model's shape model, and the model of
 ``active_non_rigid_icp``, is a ``PCAModel`` or a ``MultilinearModel`` (generic, as menpo's PCA models are) of any kind
 of ``TriMesh``: a model of ``ColouredTriMesh`` is a ``PCAModel[ColouredTriMesh]``, not a ``PCAModel[TriMesh]``, and
-NICP gives back the kind of mesh it deforms. A textured model's texture model is a ``PCAModel[Image]``, and
+NICP gives back the kind of mesh it deforms. A ``ColouredMorphableModel``'s ``instance()`` and ``random_instance()``
+are typed ``ColouredTriMesh``, a ``TexturedMorphableModel``'s ``TexturedTriMesh`` (they were the union of both). A textured model's texture model is a ``PCAModel[Image]``, and
 ``import_lsfm_model`` gives a ``PCAModel[TriMesh]``.
 
 **Bugs fixed** (`#105`_). ``check_multi_scale_param`` raised an ``AttributeError`` (``collections.Iterable``

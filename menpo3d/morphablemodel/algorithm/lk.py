@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 class LucasKanade(object):
     def __init__(
-        self, model: MorphableModel, n_samples: int, eps: float = 1e-3
+        self, model: MorphableModel[Any, MMMesh], n_samples: int, eps: float = 1e-3
     ) -> None:
         self.model = model
         self.eps = eps

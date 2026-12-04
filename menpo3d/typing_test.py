@@ -13,6 +13,7 @@ from numpy.typing import NDArray
 
 from menpo3d.correspond.nicp import active_non_rigid_icp, non_rigid_icp
 from menpo3d.morphablemodel import ColouredMorphableModel
+from menpo3d.morphablemodel.fitter import LucasKanadeMMFitter, trimmed_copy
 
 
 def _coloured_grid(rng: np.random.RandomState, n: int = 5) -> ColouredTriMesh:
@@ -49,7 +50,15 @@ def test_a_model_of_coloured_meshes_is_one_of_any_kind_of_mesh() -> None:
         model, PCAVectorModel(colours), PointCloud(meshes[0].points[:3]), _no_op, None
     )
     assert_type(mm, ColouredMorphableModel[ColouredTriMesh])
+    # it builds coloured meshes, whatever kind of mesh its shape model holds
+    assert_type(mm.instance(), ColouredTriMesh)
     assert isinstance(mm.instance(), ColouredTriMesh)
+
+    def fitted_by_the_fitter() -> (
+        None
+    ):  # only for the type checkers: a coloured model is a model of either kind
+        LucasKanadeMMFitter(mm)
+        trimmed: ColouredMorphableModel[ColouredTriMesh] = trimmed_copy(mm, n_shape=2)
 
     # a model of point clouds has no triangles to deform
     shapes = PCAModel([PointCloud(m.points) for m in meshes])
