@@ -46,7 +46,7 @@ class MMFitter(object):
 
     def __init__(
         self,
-        mm: MorphableModel,
+        mm: MorphableModel[Any, MMMesh],
         algorithms: Sequence[LucasKanade],
         camera_cls: type[OrthographicCamera],
     ) -> None:
@@ -57,7 +57,7 @@ class MMFitter(object):
         self.camera_cls = camera_cls
 
     @property
-    def mm(self) -> MorphableModel:
+    def mm(self) -> MorphableModel[Any, MMMesh]:
         r"""
         The trained Morphable Model.
 
@@ -409,7 +409,7 @@ class MMFitter(object):
 class LucasKanadeMMFitter(MMFitter):
     def __init__(
         self,
-        mm: MorphableModel,
+        mm: MorphableModel[Any, MMMesh],
         lk_algorithm_cls: type[LucasKanade] = SimultaneousForwardAdditive,
         n_scales: int = 1,
         n_shape: int | float | list[int | float] = 1.0,
@@ -471,11 +471,14 @@ class LucasKanadeMMFitter(MMFitter):
         return self.mm.__str__() + cls_str
 
 
+_MM = TypeVar("_MM", bound="MorphableModel[Any, Any]")
+
+
 def trimmed_copy(
-    mm: MorphableModel,
+    mm: _MM,
     n_shape: int | float | None = None,
     n_texture: int | float | None = None,
-) -> MorphableModel:
+) -> _MM:
     r"""
     Returns a copy of a morphable model whose shape and texture models are
     trimmed to ``n_shape`` and ``n_texture`` components: they share the

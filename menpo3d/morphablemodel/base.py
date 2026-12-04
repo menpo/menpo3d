@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Generic, cast, Literal, overload, TYPE_CHECKING
+from typing import Any, Generic, TypeVar, cast, Literal, overload, TYPE_CHECKING
 
 import numpy as np
 
@@ -9,6 +9,9 @@ from menpo.shape import ColouredTriMesh, TexturedTriMesh, PointCloud
 
 from menpo3d.barycentric import barycentric_coordinate_interpolation
 from menpo3d.base import MeshT
+
+#: The kind of mesh a morphable model builds (ColouredTriMesh or TexturedTriMesh): only given back, so covariant
+InstanceMeshT_co = TypeVar("InstanceMeshT_co", bound="TriMesh", covariant=True)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -20,7 +23,7 @@ if TYPE_CHECKING:
     from menpo3d.morphablemodel.multilinear_model import MultilinearModel
 
 
-class MorphableModel(Copyable, Generic[MeshT]):
+class MorphableModel(Copyable, Generic[MeshT, InstanceMeshT_co]):
     r"""
     Abstract class for defining a Morphable Model.
 
@@ -128,7 +131,7 @@ class MorphableModel(Copyable, Generic[MeshT]):
         shape_instance: TriMesh,
         texture_instance: Any,
         landmark_group: str,
-    ) -> ColouredTriMesh | TexturedTriMesh:
+    ) -> InstanceMeshT_co:
         # texture_instance is a vector or an image, depending on the subclass
         raise NotImplementedError
 
@@ -146,7 +149,7 @@ class MorphableModel(Copyable, Generic[MeshT]):
         shape_weights: NDArray[Any] | list[float] | None = None,
         texture_weights: NDArray[Any] | list[float] | None = None,
         landmark_group: str = "landmarks",
-    ) -> ColouredTriMesh | TexturedTriMesh:
+    ) -> InstanceMeshT_co:
         r"""
         Generates a novel Morphable Model instance given a set of shape and
         texture weights. If no weights are provided, then the mean Morphable
@@ -170,8 +173,9 @@ class MorphableModel(Copyable, Generic[MeshT]):
 
         Returns
         -------
-        instance : `menpo.shape.ColouredTriMesh`
-            The coloured trimesh instance.
+        instance : `menpo.shape.ColouredTriMesh` or `menpo.shape.TexturedTriMesh`
+            The instance: a coloured mesh for a :map:`ColouredMorphableModel`, a
+            textured one for a :map:`TexturedMorphableModel`.
         """
         if shape_weights is None:
             shape_weights = np.zeros(self.shape_model.n_components)
@@ -187,7 +191,7 @@ class MorphableModel(Copyable, Generic[MeshT]):
 
     def random_instance(
         self, landmark_group: str = "__landmarks__"
-    ) -> ColouredTriMesh | TexturedTriMesh:
+    ) -> InstanceMeshT_co:
         r"""
         Generates a random instance of the Morphable Model.
 
@@ -200,8 +204,9 @@ class MorphableModel(Copyable, Generic[MeshT]):
 
         Returns
         -------
-        instance : `menpo.shape.ColouredTriMesh`
-            The coloured trimesh instance.
+        instance : `menpo.shape.ColouredTriMesh` or `menpo.shape.TexturedTriMesh`
+            The instance: a coloured mesh for a :map:`ColouredMorphableModel`, a
+            textured one for a :map:`TexturedMorphableModel`.
         """
         # TODO: this bit of logic should to be transferred down to PCAModel
         shape_weights = np.random.randn(self.shape_model.n_components)
@@ -242,7 +247,7 @@ class MorphableModel(Copyable, Generic[MeshT]):
         return cls_str
 
 
-class ColouredMorphableModel(MorphableModel[MeshT]):
+class ColouredMorphableModel(MorphableModel[MeshT, ColouredTriMesh]):
     r"""
     A Morphable Model where the texture information is assigned as a per-vertex
     Color vector.
@@ -337,7 +342,7 @@ class ColouredMorphableModel(MorphableModel[MeshT]):
         return self.texture_model.project(instance.colours.ravel())
 
 
-class TexturedMorphableModel(MorphableModel[MeshT]):
+class TexturedMorphableModel(MorphableModel[MeshT, TexturedTriMesh]):
     r"""
     A Morphable Model where the texture information is assigned as image, with
     texture coordinates linking the vertex locations to the texture. This allows
@@ -384,10 +389,7 @@ class TexturedMorphableModel(MorphableModel[MeshT]):
             shape_model, texture_model, landmarks, holistic_features, diagonal
         )
         self.tcoords = tcoords
-        # this class builds textured meshes
-        self.tcoords_pixel_scaled = cast(
-            "TexturedTriMesh", self.instance()
-        ).tcoords_pixel_scaled()
+        self.tcoords_pixel_scaled = self.instance().tcoords_pixel_scaled()
 
     @property
     def _str_title(self) -> str:
