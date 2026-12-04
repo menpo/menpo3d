@@ -247,7 +247,7 @@ def non_rigid_icp(
 
 @overload
 def active_non_rigid_icp(
-    model: PCAModel,
+    model: PCAModel[TriMesh],
     target: TriMesh,
     eps: float = ...,
     stiffness_weights: Sequence[float | NDArray[Any]] | None = ...,
@@ -261,7 +261,7 @@ def active_non_rigid_icp(
 ) -> TriMesh: ...
 @overload
 def active_non_rigid_icp(
-    model: PCAModel,
+    model: PCAModel[TriMesh],
     target: TriMesh,
     eps: float = ...,
     stiffness_weights: Sequence[float | NDArray[Any]] | None = ...,
@@ -275,7 +275,7 @@ def active_non_rigid_icp(
     verbose: bool = ...,
 ) -> Iterator[tuple[TriMesh, dict[str, Any]]]: ...
 def active_non_rigid_icp(
-    model: PCAModel,
+    model: PCAModel[TriMesh],
     target: TriMesh,
     eps: float = 1e-3,
     stiffness_weights: Sequence[float | NDArray[Any]] | None = None,
@@ -299,8 +299,7 @@ def active_non_rigid_icp(
     or warns. A small value, e.g. ``1e-6``, makes them solvable at the cost of
     pulling the transforms towards zero by that much.
     """
-    # menpo types the mean and instances of a PCAModel as Vectorizable; here they are meshes
-    model_mean = cast("TriMesh", model.mean())
+    model_mean = model.mean()
 
     if landmark_group is not None:
         # user better have provided model landmarks!
@@ -326,7 +325,7 @@ def active_non_rigid_icp(
 
         # use these weights on the dense shape model to generate an improved
         # instance
-        source = cast("TriMesh", model.instance(weights))
+        source = model.instance(weights)
 
         # update the source landmarks (for the alignment below)
         source.landmarks[landmark_group] = PointCloud(source.points[model_lms_index])
@@ -336,7 +335,7 @@ def active_non_rigid_icp(
 
     # project onto the shape model to restrict the basis
     def project_onto_model(instance: TriMesh) -> TriMesh:
-        return cast("TriMesh", model.reconstruct(instance))
+        return model.reconstruct(instance)
 
     # call the generator version of NICP, always returning a generator
     generator = non_rigid_icp_generator(

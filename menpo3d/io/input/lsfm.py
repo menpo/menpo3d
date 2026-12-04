@@ -10,9 +10,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def lsfm_model_importer(filepath: Path | str, **kwargs: Any) -> PCAModel:
+def lsfm_model_importer(filepath: Path | str, **kwargs: Any) -> PCAModel[TriMesh]:
     m = loadmat(str(filepath))
     mean = TriMesh(m["mean"].reshape([-1, 3]), trilist=m["trilist"])
-    return PCAModel.init_from_components(
+    return PCAModel[TriMesh].init_from_components(
         m["components"].T, m["eigenvalues"].ravel(), mean, m["n_training_samples"], True
     )

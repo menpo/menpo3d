@@ -1,26 +1,30 @@
 from __future__ import annotations
 
-from typing import Any, cast, TYPE_CHECKING
+from typing import Any, Generic, TypeVar, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from menpo.model.pca import PCAModel
-    from menpo.shape.pointcloud import PointCloud
     from numpy.typing import NDArray
 
 import numpy as np
 from collections.abc import Iterable
 
+from menpo.shape import PointCloud
+
+#: The class of the instances of the models (a ``TriMesh`` for the shape model of a morphable model)
+S = TypeVar("S", bound=PointCloud)
+
 
 # TODO: Should inherit from PCAModel (?)
-class MultilinearModel(object):
+class MultilinearModel(Generic[S]):
     """Usage for a morphable model:
 
     shape_model = MultilinearModel(identity_model, expression_model)
     mm = TexturedMorphableModel(shape_model, texture_model, landmarks, tcoords, no_op, None)
     """
 
-    def __init__(self, *models: PCAModel) -> None:
+    def __init__(self, *models: PCAModel[S]) -> None:
         self.models = models
 
     @property
@@ -34,7 +38,7 @@ class MultilinearModel(object):
 
     def trim_components(
         self, n_components: float | Sequence[float]
-    ) -> MultilinearModel:
+    ) -> MultilinearModel[S]:
         r"""
         Returns a new multilinear model whose models are trimmed (see
         `menpo.model.PCAVectorModel.trim_components`: they share the memory of these
@@ -66,14 +70,14 @@ class MultilinearModel(object):
     def noise_variance(self) -> float:
         return self.models[0].noise_variance()
 
-    def mean(self) -> PointCloud:
+    def mean(self) -> S:
         v = np.sum([mdl.mean_vector for mdl in self.models], 0)
 
         return self.template_instance.from_vector(v)
 
     def instance(
         self, weights: NDArray[Any] | list[float], normalized_weights: bool = False
-    ) -> PointCloud:
+    ) -> S:
         n_active = np.cumsum([0] + [mdl.n_components for mdl in self.models])
         slices = (slice(*s) for s in zip(n_active, n_active[1:]))
 
@@ -92,16 +96,15 @@ class MultilinearModel(object):
         return np.concatenate([mdl.components for mdl in self.models], 0)
 
     @property
-    def template_instance(self) -> PointCloud:
+    def template_instance(self) -> S:
         # TODO: Assert all models are of the same template instance.
-        # the models are models of pointclouds
-        return cast("PointCloud", self.models[0].template_instance)
+        return self.models[0].template_instance
 
     @property
     def eigenvalues(self) -> NDArray[Any]:
         return np.concatenate([mdl.eigenvalues for mdl in self.models], 0)
 
-    def project(self, v: PointCloud) -> NDArray[Any]:
+    def project(self, v: S) -> NDArray[Any]:
         # Warning: Hacky way to project. Only projects onto the first
         # models components and sets the rest to zero.
 
