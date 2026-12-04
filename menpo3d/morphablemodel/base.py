@@ -68,7 +68,7 @@ class MorphableModel(Copyable):
 
     def __init__(
         self,
-        shape_model: PCAModel | MultilinearModel,
+        shape_model: PCAModel[TriMesh] | MultilinearModel[TriMesh],
         texture_model: PCAModel | PCAVectorModel,
         landmarks: PointCloud,
         holistic_features: Callable[[Image], Image],
@@ -87,18 +87,14 @@ class MorphableModel(Copyable):
         )
 
     def _shape_mean(self) -> TriMesh:
-        # the shape model is a model of trimeshes (see the class docstring); menpo
-        # types the instances of its PCA models as Vectorizable
-        return cast("TriMesh", self.shape_model.mean())
+        return self.shape_model.mean()
 
     def _shape_instance(self, weights: NDArray[Any] | list[float]) -> TriMesh:
-        # as _shape_mean
-        return cast("TriMesh", self.shape_model.instance(weights))
+        return self.shape_model.instance(weights)
 
     @property
     def _shape_template(self) -> TriMesh:
-        # as _shape_mean
-        return cast("TriMesh", self.shape_model.template_instance)
+        return self.shape_model.template_instance
 
     @property
     def n_vertices(self) -> int:
@@ -372,12 +368,12 @@ class TexturedMorphableModel(MorphableModel):
     """
 
     # a model of images
-    texture_model: PCAModel
+    texture_model: PCAModel[Image]
 
     def __init__(
         self,
-        shape_model: PCAModel | MultilinearModel,
-        texture_model: PCAModel,
+        shape_model: PCAModel[TriMesh] | MultilinearModel[TriMesh],
+        texture_model: PCAModel[Image],
         landmarks: PointCloud,
         tcoords: PointCloud,
         holistic_features: Callable[[Image], Image],
@@ -403,8 +399,7 @@ class TexturedMorphableModel(MorphableModel):
 
         :type: `int`
         """
-        # the template of the texture model is an image
-        return cast("Image", self.texture_model.template_instance).n_channels
+        return self.texture_model.template_instance.n_channels
 
     def _instance(
         self,

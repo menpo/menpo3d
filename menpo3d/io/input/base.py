@@ -340,7 +340,7 @@ def import_landmark_files(
     )
 
 
-def import_lsfm_model(filepath: Path | str) -> PCAModel:
+def import_lsfm_model(filepath: Path | str) -> PCAModel[TriMesh]:
     r"""Import a LSFM Morphable Model
 
 
@@ -356,7 +356,9 @@ def import_lsfm_model(filepath: Path | str) -> PCAModel:
 
     """
     # lsfm_model_importer returns the PCAModel of the file
-    return cast("PCAModel", _import(filepath, lsfm_types, landmark_resolver=None))
+    return cast(
+        "PCAModel[TriMesh]", _import(filepath, lsfm_types, landmark_resolver=None)
+    )
 
 
 import_builtin_asset = BuiltinAssets(_menpo3d_import_builtin_asset)

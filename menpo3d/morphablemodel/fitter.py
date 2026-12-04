@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, cast, overload, TYPE_CHECKING
+from typing import Any, TypeVar, cast, overload, TYPE_CHECKING
 
 import copy
 
@@ -506,26 +506,30 @@ def trimmed_copy(
     return new
 
 
-@overload
-def _trimmed(
-    model: MultilinearModel, n_components: str | float | None
-) -> MultilinearModel: ...
-
-
-@overload
-def _trimmed(model: PCAModel, n_components: str | float | None) -> PCAModel: ...
+_T = TypeVar("_T", bound=PointCloud)
+_V = TypeVar("_V")
 
 
 @overload
 def _trimmed(
-    model: PCAVectorModel, n_components: str | float | None
-) -> PCAVectorModel: ...
+    model: MultilinearModel[_T], n_components: str | float | None
+) -> MultilinearModel[_T]: ...
+
+
+@overload
+def _trimmed(model: PCAModel[_T], n_components: str | float | None) -> PCAModel[_T]: ...
+
+
+@overload
+def _trimmed(
+    model: PCAVectorModel[_V], n_components: str | float | None
+) -> PCAVectorModel[_V]: ...
 
 
 def _trimmed(
-    model: PCAModel | PCAVectorModel | MultilinearModel,
+    model: PCAModel[Any] | PCAVectorModel[Any] | MultilinearModel[Any],
     n_components: str | float | None,
-) -> PCAModel | PCAVectorModel | MultilinearModel:
+) -> PCAModel[Any] | PCAVectorModel[Any] | MultilinearModel[Any]:
     if n_components is None:
         return model.trim_components(model.n_components)
     if type(n_components) is int or type(n_components) is float:
