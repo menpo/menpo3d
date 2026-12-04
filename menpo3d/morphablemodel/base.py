@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, cast, Literal, overload, TYPE_CHECKING
+from typing import Any, Generic, cast, Literal, overload, TYPE_CHECKING
 
 import numpy as np
 
@@ -8,6 +8,7 @@ from menpo.base import name_of_callable, Copyable
 from menpo.shape import ColouredTriMesh, TexturedTriMesh, PointCloud
 
 from menpo3d.barycentric import barycentric_coordinate_interpolation
+from menpo3d.base import MeshT
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
     from menpo3d.morphablemodel.multilinear_model import MultilinearModel
 
 
-class MorphableModel(Copyable):
+class MorphableModel(Copyable, Generic[MeshT]):
     r"""
     Abstract class for defining a Morphable Model.
 
@@ -68,7 +69,7 @@ class MorphableModel(Copyable):
 
     def __init__(
         self,
-        shape_model: PCAModel[TriMesh] | MultilinearModel[TriMesh],
+        shape_model: PCAModel[MeshT] | MultilinearModel[MeshT],
         texture_model: PCAModel | PCAVectorModel,
         landmarks: PointCloud,
         holistic_features: Callable[[Image], Image],
@@ -86,14 +87,14 @@ class MorphableModel(Copyable):
             landmarks, self._shape_mean(), return_pointcloud=True
         )
 
-    def _shape_mean(self) -> TriMesh:
+    def _shape_mean(self) -> MeshT:
         return self.shape_model.mean()
 
-    def _shape_instance(self, weights: NDArray[Any] | list[float]) -> TriMesh:
+    def _shape_instance(self, weights: NDArray[Any] | list[float]) -> MeshT:
         return self.shape_model.instance(weights)
 
     @property
-    def _shape_template(self) -> TriMesh:
+    def _shape_template(self) -> MeshT:
         return self.shape_model.template_instance
 
     @property
@@ -241,7 +242,7 @@ class MorphableModel(Copyable):
         return cls_str
 
 
-class ColouredMorphableModel(MorphableModel):
+class ColouredMorphableModel(MorphableModel[MeshT]):
     r"""
     A Morphable Model where the texture information is assigned as a per-vertex
     Color vector.
@@ -336,7 +337,7 @@ class ColouredMorphableModel(MorphableModel):
         return self.texture_model.project(instance.colours.ravel())
 
 
-class TexturedMorphableModel(MorphableModel):
+class TexturedMorphableModel(MorphableModel[MeshT]):
     r"""
     A Morphable Model where the texture information is assigned as image, with
     texture coordinates linking the vertex locations to the texture. This allows
@@ -372,7 +373,7 @@ class TexturedMorphableModel(MorphableModel):
 
     def __init__(
         self,
-        shape_model: PCAModel[TriMesh] | MultilinearModel[TriMesh],
+        shape_model: PCAModel[MeshT] | MultilinearModel[MeshT],
         texture_model: PCAModel[Image],
         landmarks: PointCloud,
         tcoords: PointCloud,

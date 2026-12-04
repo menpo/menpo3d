@@ -19,6 +19,7 @@ import scipy.sparse as sp
 from menpo.shape import TriMesh, PointCloud
 from menpo.transform import Translation, UniformScale, AlignmentSimilarity
 from menpo3d.morphablemodel.shapemodel import ShapeModel
+from menpo3d.base import MeshT
 from menpo3d.closest_point import ClosestPointLocator
 
 
@@ -179,7 +180,7 @@ def validate_weights(
 
 @overload
 def non_rigid_icp(
-    source: TriMesh,
+    source: MeshT,
     target: TriMesh,
     eps: float = ...,
     landmark_group: str | None = ...,
@@ -189,10 +190,10 @@ def non_rigid_icp(
     damping: float = ...,
     generate_instances: Literal[False] = ...,
     verbose: bool = ...,
-) -> TriMesh: ...
+) -> MeshT: ...
 @overload
 def non_rigid_icp(
-    source: TriMesh,
+    source: MeshT,
     target: TriMesh,
     eps: float = ...,
     landmark_group: str | None = ...,
@@ -203,9 +204,9 @@ def non_rigid_icp(
     *,
     generate_instances: Literal[True],
     verbose: bool = ...,
-) -> Iterator[tuple[TriMesh, dict[str, Any]]]: ...
+) -> Iterator[tuple[MeshT, dict[str, Any]]]: ...
 def non_rigid_icp(
-    source: TriMesh,
+    source: MeshT,
     target: TriMesh,
     eps: float = 1e-3,
     landmark_group: str | None = None,
@@ -215,7 +216,7 @@ def non_rigid_icp(
     damping: float = 0.0,
     generate_instances: bool = False,
     verbose: bool = False,
-) -> TriMesh | Iterator[tuple[TriMesh, dict[str, Any]]]:
+) -> MeshT | Iterator[tuple[MeshT, dict[str, Any]]]:
     r"""
     Non-rigid ICP: deforms the ``source`` trimesh to align optimally with the
     ``target``.
@@ -247,7 +248,7 @@ def non_rigid_icp(
 
 @overload
 def active_non_rigid_icp(
-    model: PCAModel[TriMesh],
+    model: PCAModel[MeshT],
     target: TriMesh,
     eps: float = ...,
     stiffness_weights: Sequence[float | NDArray[Any]] | None = ...,
@@ -258,10 +259,10 @@ def active_non_rigid_icp(
     damping: float = ...,
     generate_instances: Literal[False] = ...,
     verbose: bool = ...,
-) -> TriMesh: ...
+) -> MeshT: ...
 @overload
 def active_non_rigid_icp(
-    model: PCAModel[TriMesh],
+    model: PCAModel[MeshT],
     target: TriMesh,
     eps: float = ...,
     stiffness_weights: Sequence[float | NDArray[Any]] | None = ...,
@@ -273,9 +274,9 @@ def active_non_rigid_icp(
     *,
     generate_instances: Literal[True],
     verbose: bool = ...,
-) -> Iterator[tuple[TriMesh, dict[str, Any]]]: ...
+) -> Iterator[tuple[MeshT, dict[str, Any]]]: ...
 def active_non_rigid_icp(
-    model: PCAModel[TriMesh],
+    model: PCAModel[MeshT],
     target: TriMesh,
     eps: float = 1e-3,
     stiffness_weights: Sequence[float | NDArray[Any]] | None = None,
@@ -286,7 +287,7 @@ def active_non_rigid_icp(
     damping: float = 0.0,
     generate_instances: bool = False,
     verbose: bool = False,
-) -> TriMesh | Iterator[tuple[TriMesh, dict[str, Any]]]:
+) -> MeshT | Iterator[tuple[MeshT, dict[str, Any]]]:
     r"""
     Non-rigid ICP: deforms the ``source`` trimesh to align optimally with the
     ``target``.
@@ -334,7 +335,7 @@ def active_non_rigid_icp(
         source = model_mean
 
     # project onto the shape model to restrict the basis
-    def project_onto_model(instance: TriMesh) -> TriMesh:
+    def project_onto_model(instance: MeshT) -> MeshT:
         return model.reconstruct(instance)
 
     # call the generator version of NICP, always returning a generator
@@ -357,21 +358,21 @@ def active_non_rigid_icp(
 
 @overload
 def non_rigid_icp_generator_handler(
-    generator: Iterator[tuple[TriMesh, dict[str, Any]]],
+    generator: Iterator[tuple[MeshT, dict[str, Any]]],
     generate_instances: Literal[False],
-) -> TriMesh: ...
+) -> MeshT: ...
 @overload
 def non_rigid_icp_generator_handler(
-    generator: Iterator[tuple[TriMesh, dict[str, Any]]],
+    generator: Iterator[tuple[MeshT, dict[str, Any]]],
     generate_instances: Literal[True],
-) -> Iterator[tuple[TriMesh, dict[str, Any]]]: ...
+) -> Iterator[tuple[MeshT, dict[str, Any]]]: ...
 @overload
 def non_rigid_icp_generator_handler(
-    generator: Iterator[tuple[TriMesh, dict[str, Any]]], generate_instances: bool
-) -> TriMesh | Iterator[tuple[TriMesh, dict[str, Any]]]: ...
+    generator: Iterator[tuple[MeshT, dict[str, Any]]], generate_instances: bool
+) -> MeshT | Iterator[tuple[MeshT, dict[str, Any]]]: ...
 def non_rigid_icp_generator_handler(
-    generator: Iterator[tuple[TriMesh, dict[str, Any]]], generate_instances: bool
-) -> TriMesh | Iterator[tuple[TriMesh, dict[str, Any]]]:
+    generator: Iterator[tuple[MeshT, dict[str, Any]]], generate_instances: bool
+) -> MeshT | Iterator[tuple[MeshT, dict[str, Any]]]:
     if generate_instances:
         # the user wants to inspect results per-iteration - return the iterator
         # directly to them
@@ -387,17 +388,17 @@ def non_rigid_icp_generator_handler(
 
 
 def non_rigid_icp_generator(
-    source: TriMesh,
+    source: MeshT,
     target: TriMesh,
     eps: float = 1e-3,
     stiffness_weights: Sequence[float | NDArray[Any]] | None = None,
     data_weights: Sequence[float | NDArray[Any] | None] | None = None,
     landmark_group: str | None = None,
     landmark_weights: Sequence[float | None] | None = None,
-    v_i_update_func: Callable[[TriMesh], TriMesh] | None = None,
+    v_i_update_func: Callable[[MeshT], MeshT] | None = None,
     damping: float = 0.0,
     verbose: bool = False,
-) -> Iterator[tuple[TriMesh, dict[str, Any]]]:
+) -> Iterator[tuple[MeshT, dict[str, Any]]]:
     r"""
     Deforms the source trimesh to align optimally with the target (a generator
     that yields the result of every iteration).

@@ -63,9 +63,11 @@ return types; the rest are ``*args`` and ``**kwargs`` that pass through, and the
 usable types) and ``mypy`` (``disallow_untyped_defs``) runs in CI against the types of menpo 0.13. The flags that
 change what a function returns are overloaded (``non_rigid_icp``, ``active_non_rigid_icp``, ``import_meshes``,
 ``import_landmark_files``, ``merge_duplicate_points``).
-The models are typed by their instances (`#111`_): a morphable model's shape model is a ``PCAModel[TriMesh]`` or
-a ``MultilinearModel[TriMesh]`` (``MultilinearModel`` is generic, as menpo's PCA models are), its texture model a
-``PCAModel[Image]`` or a vector model, and ``import_lsfm_model`` gives a ``PCAModel[TriMesh]``.
+The models are typed by their instances (`#111`_). A morphable model's shape model, and the model of
+``active_non_rigid_icp``, is a ``PCAModel`` or a ``MultilinearModel`` (generic, as menpo's PCA models are) of any kind
+of ``TriMesh``: a model of ``ColouredTriMesh`` is a ``PCAModel[ColouredTriMesh]``, not a ``PCAModel[TriMesh]``, and
+NICP gives back the kind of mesh it deforms. A textured model's texture model is a ``PCAModel[Image]``, and
+``import_lsfm_model`` gives a ``PCAModel[TriMesh]``.
 
 **Bugs fixed** (`#105`_). ``check_multi_scale_param`` raised an ``AttributeError`` (``collections.Iterable``
 is gone since Python 3.10) instead of its ``ValueError``; the ``.pts3`` importer was the docstring of ``pts_importer``

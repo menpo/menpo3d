@@ -64,8 +64,9 @@ ignore = ["F401", "F403", "F405", "F841"]
 [tool.mypy]
 # no python_version: mypy checks against the Python it runs on, and CI runs it on every version we test
 files = ["menpo3d"]
-# the tests build odd arguments on purpose (a str for a number, a PointCloud for a mesh)
-exclude = ["_test\\.py$", "/test/"]
+# the tests build odd arguments on purpose (a str for a number, a PointCloud for a mesh), except typing_test.py,
+# which is there to be checked
+exclude = ["(?<!/typing)_test\\.py$", "/test/"]
 # look inside functions that have no annotations too
 check_untyped_defs = true
 warn_unused_ignores = true
@@ -91,8 +92,8 @@ ignore_errors = true
 
 [tool.ty.src]
 include = ["menpo3d"]
-# the same files as mypy: not the tests, which build odd arguments on purpose
-exclude = ["menpo3d/_version.py", "**/*_test.py", "**/test/**"]
+# the same files as mypy: not the tests, which build odd arguments on purpose, except typing_test.py
+exclude = ["menpo3d/_version.py", "**/*_test.py", "!menpo3d/typing_test.py", "**/test/**"]
 
 [[tool.ty.overrides]]
 # the files hold no sparse variables, so loadmat's change of default for them makes no difference
