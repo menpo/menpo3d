@@ -7,7 +7,6 @@ import numpy as np
 from menpo.base import name_of_callable, Copyable
 from menpo.shape import ColouredTriMesh, TexturedTriMesh, PointCloud
 
-from menpo3d.barycentric import barycentric_coordinate_interpolation
 from menpo3d.base import MeshT
 
 #: The kind of mesh a morphable model builds (ColouredTriMesh or TexturedTriMesh): only given back, so covariant
@@ -432,8 +431,8 @@ class TexturedMorphableModel(MorphableModel[MeshT, TexturedTriMesh]):
         shape_template = self._shape_template
         texture_template = self.texture_model.template_instance
 
-        sample_points_in_texture = barycentric_coordinate_interpolation(
-            shape_template, self.tcoords_pixel_scaled.points, bcoords, tri_indices
+        sample_points_in_texture = shape_template.barycentric_coordinate_interpolation(
+            self.tcoords_pixel_scaled.points, bcoords, tri_indices
         )
 
         to_index = sample_points_in_texture.round().astype(int)

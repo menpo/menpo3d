@@ -199,7 +199,7 @@ def _grid(n, z: float = 0.0):
 
 
 def test_the_edge_mask_is_about_the_boundary_triangles_of_the_target() -> None:
-    from menpo3d.closest_point import ClosestPointLocator
+    from menpo.shape.mesh.closest_point import ClosestPointLocator
 
     # a 7 x 7 source over a 5 x 5 target: different triangulations, so a mask
     # taken from the source's triangles would be wrong for the target's

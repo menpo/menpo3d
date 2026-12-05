@@ -11,7 +11,6 @@ if TYPE_CHECKING:
 import numpy as np
 from menpo.transform.piecewiseaffine.base import barycentric_vectors
 from menpo.image import MaskedImage
-from menpo3d.barycentric import barycentric_coordinate_interpolation
 
 
 def pixels_to_check(
@@ -98,8 +97,8 @@ def tri_containment(bcoords: NDArray[Any]) -> NDArray[Any]:
 def z_values_for_bcoords(
     mesh: ColouredTriMesh | TriMesh, bcoords: NDArray[Any], tri_indices: NDArray[Any]
 ) -> NDArray[Any]:
-    return barycentric_coordinate_interpolation(
-        mesh, mesh.points[:, -1][..., None], bcoords, tri_indices
+    return mesh.barycentric_coordinate_interpolation(
+        mesh.points[:, -1][..., None], bcoords, tri_indices
     )[:, 0]
 
 
