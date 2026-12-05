@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, TYPE_CHECKING, cast
+from typing import Any, TYPE_CHECKING
 
 import numpy as np
 from menpo.transform import Homogeneous, Rotation, Translation
@@ -110,13 +110,8 @@ def solve_pnp(
     rotation = Rotation(cv2.Rodrigues(r_vec)[0])
     translation = Translation(t_vec.ravel())
 
-    # composing homogeneous transforms gives a Homogeneous (menpo types
-    # compose_before as returning any ComposableTransform)
-    model_view_t = cast("Homogeneous", rotation.compose_before(translation))
-    proj_t = cast(
-        "Homogeneous",
-        intrinsic_matrix.compose_before(flip_xy_yx()).compose_before(_drop_h),
-    )
+    model_view_t = rotation.compose_before(translation)
+    proj_t = intrinsic_matrix.compose_before(flip_xy_yx()).compose_before(_drop_h)
     return model_view_t, proj_t
 
 
