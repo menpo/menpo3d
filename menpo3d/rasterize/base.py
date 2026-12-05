@@ -3,11 +3,6 @@ from __future__ import annotations
 from typing import Any, TYPE_CHECKING
 
 from menpo.shape import TexturedTriMesh
-from menpo3d.barycentric import (
-    project_barycentric_coordinates,
-    sample_texture_with_barycentric_coordinates_colour,
-    sample_texture_with_barycentric_coordinates_texture,
-)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -49,14 +44,7 @@ def rasterize_mesh_from_barycentric_coordinate_images(
     # Sample the mesh texture space to find the colors-per pixel
     bcoords = bcoords_image.as_vector(keep_channels=True).T
     tri_indices = tri_indices_image.as_vector()
-    if isinstance(mesh, TexturedTriMesh):
-        colours = sample_texture_with_barycentric_coordinates_texture(
-            mesh, bcoords, tri_indices
-        )
-    else:
-        colours = sample_texture_with_barycentric_coordinates_colour(
-            mesh, bcoords, tri_indices
-        )
+    colours = mesh.sample_texture_with_barycentric_coordinates(bcoords, tri_indices)
     # Rebuild the image using the usual from_vector machinery
     return tri_indices_image.from_vector(colours.T, n_channels=mesh.n_channels)
 
@@ -88,8 +76,7 @@ def rasterize_shape_image_from_barycentric_coordinate_images(
         A rasterized shape image image of the mesh.
     """
     # Sample the mesh texture space to find the colors-per pixel
-    shape_per_pixel = project_barycentric_coordinates(
-        mesh,
+    shape_per_pixel = mesh.project_barycentric_coordinates(
         bcoords_image.as_vector(keep_channels=True).T,
         tri_indices_image.as_vector(),
     )

@@ -120,3 +120,25 @@ def test_the_bunny_visible_count_is_stable() -> None:
     visible = per_vertex_occlusion_accurate(mesh)
     assert visible.sum() == 1176 and mesh.n_points == 2503
     assert np.array_equal(visible, per_vertex_occlusion_accurate(mesh, chunk_size=777))
+
+
+def test_occlusion_accurate_on_two_stacked_triangles() -> None:
+    # a small triangle sits above (larger z) a big one: the vertices of the big one under
+    # the small one are hidden, the rest are visible
+    points = np.array(
+        [
+            [0, 0, 0],
+            [10, 0, 0],
+            [0, 10, 0],  # big triangle at z=0
+            [1, 1, 1],
+            [2, 1, 1],
+            [1, 2, 1],  # small triangle at z=1, over (1..2, 1..2)
+        ],
+        dtype=float,
+    )
+    trilist = np.array([[0, 1, 2], [3, 4, 5]])
+    mesh = TriMesh(points, trilist)
+    visible = per_vertex_occlusion_accurate(mesh)
+    # looking along +z from below: the big triangle at z=0 is hit first for the small
+    # triangle's vertices, so those are hidden; the big triangle's vertices are visible
+    assert visible.tolist() == [True, True, True, False, False, False]

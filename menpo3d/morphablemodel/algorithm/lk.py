@@ -273,9 +273,7 @@ class SimultaneousForwardAdditive(LucasKanade):
 
             # Sample all the terms from the model part at the sample locations
             warped_uv = self.sample(instance_w, bcoords, vertex_indices)
-            # sample_texture_with_barycentric_coordinates is patched onto the
-            # meshes by menpo3d.barycentric
-            texture_uv = instance.sample_texture_with_barycentric_coordinates(  # type: ignore[union-attr]  # ty: ignore[missing-attribute]
+            texture_uv = instance.sample_texture_with_barycentric_coordinates(
                 bcoords, tri_indices
             )
             texture_pc_uv = self.model.sample_texture_model(bcoords, tri_indices)
@@ -573,9 +571,8 @@ class WibergForwardAdditive(LucasKanade):
             warped_uv = self.sample(instance_w, bcoords, vertex_indices)
             texture_pc_uv = self.model.sample_texture_model(bcoords, tri_indices)
             texture_pc_uv = texture_pc_uv.reshape((-1, self.m))
-            # patched onto the meshes by menpo3d.barycentric
             m_texture_uv = (
-                self.model.instance().sample_texture_with_barycentric_coordinates(  # type: ignore[union-attr]  # ty: ignore[missing-attribute]
+                self.model.instance().sample_texture_with_barycentric_coordinates(
                     bcoords, tri_indices
                 )
             )

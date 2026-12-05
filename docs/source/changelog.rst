@@ -90,8 +90,17 @@ The CPU rasterizer gives its masked images their mask as an array, not a ``Boole
 ``BooleanImage`` a deprecated name for an ``Image`` of ``bool`` pixels (menpo/menpo#923). The images are the same,
 with menpo 0.13 before and after that change.
 
+**Deprecated** (`#112`_). The closest point and barycentric coordinates of meshes moved into menpo
+(menpo/menpo#929): ``snap_pointcloud_to_surface``, ``barycentric_coordinates_of_pointcloud``,
+``barycentric_coordinate_interpolation``, ``project_barycentric_coordinates`` and
+``sample_texture_with_barycentric_coordinates`` are methods of menpo's meshes, which ``import menpo3d`` no longer
+adds, and ``ClosestPointLocator`` is in ``menpo.shape.mesh.closest_point``. ``menpo3d.barycentric`` and
+``menpo3d.closest_point`` still work but warn (a ``MenpoDeprecationWarning``) and call menpo's, and are no longer in
+the API docs. Composing menpo's homogeneous transforms needs no casts (menpo/menpo#927).
+
 Github Pull Requests
 ....................
+- `#112`_ Use menpo's barycentric methods; deprecate menpo3d.barycentric and menpo3d.closest_point (@patricksnape)
 - `#108`_ The CPU rasterizer builds its masks without BooleanImage (@patricksnape)
 - `#106`_ Ship ``py.typed``, so that type checkers use the annotations (@patricksnape)
 - `#104`_ Annotate every function and check the types in CI (@patricksnape)
@@ -112,6 +121,7 @@ Github Pull Requests
 .. _#100: https://github.com/menpo/menpo3d/pull/100
 .. _#101: https://github.com/menpo/menpo3d/pull/101
 .. _#111: https://github.com/menpo/menpo3d/pull/111
+.. _#112: https://github.com/menpo/menpo3d/pull/112
 
 0.10.0 (2026/11/21)
 -------------------

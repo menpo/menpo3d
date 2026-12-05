@@ -19,7 +19,7 @@ from menpo.shape import TriMesh, PointCloud
 from menpo.transform import Translation, UniformScale, AlignmentSimilarity
 from menpo3d.morphablemodel.shapemodel import ShapeModel
 from menpo3d.base import MeshT
-from menpo3d.closest_point import ClosestPointLocator
+from menpo.shape.mesh.closest_point import ClosestPointLocator
 
 
 def _flush_all_stdout() -> None:

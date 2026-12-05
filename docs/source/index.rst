@@ -96,9 +96,7 @@ API Documentation
   :maxdepth: 2
 
   changelog
-  api/barycentric
   api/camera
-  api/closest_point
   api/correspond
   api/extractimage
   api/io
