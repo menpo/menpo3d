@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from typing import Any, Literal, TYPE_CHECKING, TextIO, cast, overload
+from typing import Any, Literal, TYPE_CHECKING, TextIO, overload
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator, Sequence
     from menpo.model import PCAModel
     from menpo.shape import LabelledPointUndirectedGraph
-    from menpo.transform import Homogeneous
     from numpy.typing import NDArray
 
 import os
@@ -433,9 +432,7 @@ def non_rigid_icp_generator(
     # so the user can use whatever scale they prefer.
     tr = Translation(-1 * source.centre())
     sc = UniformScale(1.0 / np.sqrt(np.sum(source.range() ** 2)), 3)
-    # a Translation composed with a UniformScale is a Similarity (menpo types
-    # compose_before as returning any ComposableTransform)
-    prepare = cast("Homogeneous", tr.compose_before(sc))
+    prepare = tr.compose_before(sc)
 
     source = prepare.apply(source)
     target = prepare.apply(target)

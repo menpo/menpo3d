@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 from menpo.transform import Homogeneous, NonUniformScale, Scale, Translation
 
 if TYPE_CHECKING:
     from menpo.shape.pointcloud import PointCloud
-    from menpo.transform.base import ComposableTransform
-    from menpo.transform.homogeneous.affine import Affine
 
 
 def gl_lookat_transform(
@@ -128,12 +126,7 @@ def model_to_clip_transform(
     # all dims) but we must invert the z axis so depth buffering is correctly
     # applied.
     b_scale = NonUniformScale([xy_scale, xy_scale, -z_scale])
-    # composing homogeneous transforms gives a Homogeneous, but menpo types
-    # compose_before as returning any ComposableTransform
-    return cast(
-        "Homogeneous",
-        center.compose_before(scale.pseudoinverse()).compose_before(b_scale),
-    )
+    return center.compose_before(scale.pseudoinverse()).compose_before(b_scale)
 
 
 def clip_to_image_transform(width: int, height: int) -> Homogeneous:
@@ -169,11 +162,11 @@ def clip_to_image_transform(width: int, height: int) -> Homogeneous:
     xy_yx = Homogeneous(np.array([[0, 1, 0], [1, 0, 0], [0, 0, 1]], dtype=np.float64))
     # reduce the full transform chain to a single affine matrix
     transforms = [rem_z, invert_y, t, unit_scale, im_scale, xy_yx]
-    # reduce the chain by composing in order; see model_to_clip_transform for the cast
-    chain: ComposableTransform = transforms[0]
+    # reduce the chain by composing in order
+    chain = transforms[0]
     for transform in transforms[1:]:
         chain = chain.compose_before(transform)
-    return cast("Homogeneous", chain)
+    return chain
 
 
 def opengl_clip_matrix(
@@ -260,8 +253,7 @@ def opengl_clip_matrix(
         invert_y_axis=invert_y_axis, invert_z_axis=invert_z_axis
     )
 
-    # see model_to_clip_transform for the cast
-    return cast("Homogeneous", lookat.compose_before(clip_matrix))
+    return lookat.compose_before(clip_matrix)
 
 
 def opengl_clip_matrix_from_mesh(
