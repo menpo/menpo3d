@@ -78,11 +78,6 @@ disallow_untyped_defs = true
 disallow_incomplete_defs = true
 
 [[tool.mypy.overrides]]
-# menpo ships its types from 0.13 (py.typed); until then mypy is pointed at its source
-module = ["menpo", "menpo.*"]
-follow_untyped_imports = true
-
-[[tool.mypy.overrides]]
 module = ["moderngl_window", "moderngl_window.*", "glfw", "glfw.*", "scene_streamer", "scene_streamer.*", "cv2", "cv2.*"]
 ignore_missing_imports = true
 
