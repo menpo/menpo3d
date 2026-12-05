@@ -10,7 +10,7 @@ import pytest
 from numpy.testing import assert_allclose, assert_array_equal
 
 from menpo.model import PCAModel
-from menpo.shape import PointCloud
+from menpo.shape import PointCloud, TriMesh
 from menpo3d.morphablemodel.shapemodel import ShapeModel
 
 
@@ -53,3 +53,24 @@ def test_project_with_a_bad_n_components_raises_and_leaves_the_model_as_it_was()
     with pytest.raises(ValueError):
         sm.project(instance, n_components=-1)
     assert sm.model.n_components == sm.n_components
+
+
+def test_a_masked_model_of_meshes_is_a_model_of_point_clouds() -> None:
+    rng = np.random.RandomState(0)
+    grid = TriMesh.init_2d_grid((3, 3))
+    meshes = [
+        TriMesh(np.column_stack([grid.points, rng.rand(9)]), trilist=grid.trilist)
+        for _ in range(6)
+    ]
+    sm = ShapeModel(PCAModel(meshes))
+    mask = [0, 4, 8]
+    masked = sm.mask_points(mask).mask_dims([0, 2])
+    assert type(masked.model.template_instance) is PointCloud
+    assert masked.n_dims == 2
+    assert masked.n_components == sm.n_components
+    assert_array_equal(masked._mean().points, sm._mean().points[mask][:, [0, 2]])
+    assert_array_equal(
+        masked.model.components.reshape([sm.n_components, 3, 2]),
+        sm._c[:, mask][..., [0, 2]],
+    )
+    assert_array_equal(masked.model.eigenvalues, sm.model.eigenvalues)

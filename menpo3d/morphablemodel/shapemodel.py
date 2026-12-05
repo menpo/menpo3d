@@ -1,31 +1,33 @@
 from __future__ import annotations
 
-from typing import Any, cast, TYPE_CHECKING
+from typing import Any, Generic, TypeVar, TYPE_CHECKING
 
 import numpy as np
 
+from menpo.model import PCAModel
 from menpo.shape import PointCloud
 from menpo.transform.base import Transformable
 
 if TYPE_CHECKING:
     from menpo._typing import TransformFunc
-    from menpo.model.pca import PCAModel
     from numpy.typing import NDArray
 
+ShapeT = TypeVar("ShapeT", bound=PointCloud)
 
-class ShapeModel(Transformable):
+
+class ShapeModel(Transformable, Generic[ShapeT]):
     r"""
-    Wrapper around a :map:`PCAModel` that makes it transformable and
-    maskable in both dimensions and points.
+    Wrapper around a :map:`PCAModel` of shapes (any kind of :map:`PointCloud`)
+    that makes it transformable and maskable in both dimensions and points.
+    Masked, it is a model of point clouds (a masked mesh has no triangles).
     """
 
-    def __init__(self, model: PCAModel) -> None:
+    def __init__(self, model: PCAModel[ShapeT]) -> None:
         self.model = model
 
     @property
     def n_dims(self) -> int:
-        # the model is a model of pointclouds
-        return cast("PointCloud", self.model.template_instance).n_dims
+        return self.model.template_instance.n_dims
 
     @property
     def n_components(self) -> int:
@@ -35,27 +37,28 @@ class ShapeModel(Transformable):
     def _c(self) -> NDArray[Any]:
         return self.model._components.reshape([self.n_components, -1, self.n_dims])
 
-    def _mean(self) -> PointCloud:
-        # the model is a model of pointclouds
-        return cast("PointCloud", self.model.mean())
+    def _mean(self) -> ShapeT:
+        return self.model.mean()
 
-    def mask_points(self, mask: NDArray[Any] | list[int]) -> ShapeModel:
-        new_model = self.model.copy()
-        new_model._components = self._c[:, mask].reshape([self.n_components, -1])
-        mean = self._mean().points[mask]
-        new_model._mean = mean.ravel()
-        new_model.template_instance = PointCloud(mean)
-        return ShapeModel(new_model)
+    def _masked(
+        self, components: NDArray[Any], mean: NDArray[Any]
+    ) -> ShapeModel[PointCloud]:
+        model = PCAModel[PointCloud].init_from_components(
+            components.reshape([self.n_components, -1]),
+            self.model.eigenvalues,
+            PointCloud(mean),
+            self.model.n_samples,
+            self.model.centred,
+        )
+        return ShapeModel(model)
 
-    def mask_dims(self, mask: NDArray[Any] | list[int]) -> ShapeModel:
-        new_model = self.model.copy()
-        new_model._components = self._c[..., mask].reshape([self.n_components, -1])
-        mean = self._mean().points[:, mask]
-        new_model._mean = mean.ravel()
-        new_model.template_instance = PointCloud(mean)
-        return ShapeModel(new_model)
+    def mask_points(self, mask: NDArray[Any] | list[int]) -> ShapeModel[PointCloud]:
+        return self._masked(self._c[:, mask], self._mean().points[mask])
 
-    def _transform(self, transform: TransformFunc) -> ShapeModel:
+    def mask_dims(self, mask: NDArray[Any] | list[int]) -> ShapeModel[PointCloud]:
+        return self._masked(self._c[..., mask], self._mean().points[:, mask])
+
+    def _transform(self, transform: TransformFunc) -> ShapeModel[ShapeT]:
         new_model = self.model.copy()
         new_model._components = np.concatenate(
             [transform(c)[None] for c in self._c]

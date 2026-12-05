@@ -6,6 +6,7 @@ import copy
 
 import numpy as np
 
+from menpo.model import PCAModel
 from menpo.transform import AlignmentAffine, AlignmentSimilarity, Rotation
 from menpo.shape import PointCloud
 
@@ -18,7 +19,7 @@ from .shapemodel import ShapeModel
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-    from menpo.model.pca import PCAModel, PCAVectorModel
+    from menpo.model.pca import PCAVectorModel
     from menpo.image.base import Image
     from menpo.shape.mesh.base import TriMesh
     from menpo.shape.pointcloud import PointCloud
@@ -350,8 +351,14 @@ class MMFitter(object):
         if init_shape_params_from_lms:
             # Wrap the shape model in a container that allows us to mask the
             # PCA basis spatially
-            # ShapeModel wraps a PCAModel (it masks its _components)
-            sm = ShapeModel(cast("PCAModel", self.mm.shape_model))
+            shape_model = self.mm.shape_model
+            if not isinstance(shape_model, PCAModel):
+                # ShapeModel masks the components of one PCA model
+                raise ValueError(
+                    "init_shape_params_from_lms needs a morphable model whose shape model is a PCAModel, not a "
+                    f"{type(shape_model).__name__}"
+                )
+            sm = ShapeModel(shape_model)
             # Only keep the landmark points in the basis
             sm_lms_3d = sm.mask_points(self.mm.model_landmarks_index)
 

@@ -69,6 +69,9 @@ of ``TriMesh``: a model of ``ColouredTriMesh`` is a ``PCAModel[ColouredTriMesh]`
 NICP gives back the kind of mesh it deforms. A ``ColouredMorphableModel``'s ``instance()`` and ``random_instance()``
 are typed ``ColouredTriMesh``, a ``TexturedMorphableModel``'s ``TexturedTriMesh`` (they were the union of both). A textured model's texture model is a ``PCAModel[Image]``, and
 ``import_lsfm_model`` gives a ``PCAModel[TriMesh]``.
+``ShapeModel`` is generic in the same way (`#113`_), and masked (``mask_points``, ``mask_dims``) it is a model of
+``PointCloud``. ``fit_from_shape(init_shape_params_from_lms=True)`` raises a ``ValueError`` for a morphable model whose
+shape model is a ``MultilinearModel``, which it cannot mask (it was an ``AttributeError``).
 
 **Bugs fixed** (`#105`_). ``check_multi_scale_param`` raised an ``AttributeError`` (``collections.Iterable``
 is gone since Python 3.10) instead of its ``ValueError``; the ``.pts3`` importer was the docstring of ``pts_importer``
@@ -100,6 +103,7 @@ the API docs. Composing menpo's homogeneous transforms needs no casts (menpo/men
 
 Github Pull Requests
 ....................
+- `#113`_ Type ShapeModel by its shapes, and check the shape model before masking it (@patricksnape)
 - `#112`_ Use menpo's barycentric methods; deprecate menpo3d.barycentric and menpo3d.closest_point (@patricksnape)
 - `#108`_ The CPU rasterizer builds its masks without BooleanImage (@patricksnape)
 - `#106`_ Ship ``py.typed``, so that type checkers use the annotations (@patricksnape)
@@ -122,6 +126,7 @@ Github Pull Requests
 .. _#101: https://github.com/menpo/menpo3d/pull/101
 .. _#111: https://github.com/menpo/menpo3d/pull/111
 .. _#112: https://github.com/menpo/menpo3d/pull/112
+.. _#113: https://github.com/menpo/menpo3d/pull/113
 
 0.10.0 (2026/11/21)
 -------------------
