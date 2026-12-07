@@ -50,6 +50,10 @@ Fixed:
   points are, and is a list of triangles, not a boolean mask compared with triangle numbers
   (`#100`_). Only ``mask_edges`` and ``prop_omitted_edges``, reported with every iteration,
   change; the result of NICP does not.
+- Without scikit-sparse, NICP's solves are 4.5x faster (`#121`_): the normal equations are
+  symmetric positive definite, and are now factorised as such (SuperLU in symmetric mode, with a
+  symmetric fill-reducing ordering and no pivoting). ``spsolve``'s general LU took 39 s for a
+  solve on the 53,349-vertex builtin template, against 8.5 s, for the same solution to 1e-10.
 
 Also fixed (`#97`_): ``mesh.view_landmarks()`` (and ``view_landmarks()`` on a point cloud) raised
 ``ValueError: Invalid RGBA argument: None`` unless a ``marker_colour`` was given. menpo passes
@@ -103,6 +107,7 @@ the API docs. Composing menpo's homogeneous transforms needs no casts (menpo/men
 
 Github Pull Requests
 ....................
+- `#121`_ NICP's scipy fallback factorises the normal equations as symmetric: 4.5x faster (@patricksnape)
 - `#113`_ Type ShapeModel by its shapes, and check the shape model before masking it (@patricksnape)
 - `#112`_ Use menpo's barycentric methods; deprecate menpo3d.barycentric and menpo3d.closest_point (@patricksnape)
 - `#108`_ The CPU rasterizer builds its masks without BooleanImage (@patricksnape)
@@ -126,6 +131,7 @@ Github Pull Requests
 .. _#101: https://github.com/menpo/menpo3d/pull/101
 .. _#111: https://github.com/menpo/menpo3d/pull/111
 .. _#112: https://github.com/menpo/menpo3d/pull/112
+.. _#121: https://github.com/menpo/menpo3d/pull/121
 .. _#113: https://github.com/menpo/menpo3d/pull/113
 
 0.10.0 (2026/11/21)
