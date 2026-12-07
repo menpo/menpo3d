@@ -217,3 +217,41 @@ def test_the_edge_mask_is_about_the_boundary_triangles_of_the_target() -> None:
     # the edge constraint is not applied (it was found to be noisy): the
     # weights are the normals' only
     np.testing.assert_array_equal(info["mask_all"], info["mask_normals"])
+
+
+def test_the_scipy_solve_is_the_general_one_on_a_mesh_shaped_system(no_cholmod) -> None:
+    # factorised as symmetric (4.5x faster on a 53k-vertex template), the solution is the general LU's
+    from scipy.sparse.linalg import spsolve as general_spsolve
+
+    rs = np.random.RandomState(2)
+    n = 300
+    edges = np.array(
+        [[i, i + 1] for i in range(n - 1)] + [[i, i + 10] for i in range(n - 10)]
+    )
+    m = len(edges)
+    M = sp.csr_matrix(
+        (
+            np.r_[-np.ones(m), np.ones(m)],
+            (np.r_[np.arange(m), np.arange(m)], np.r_[edges[:, 0], edges[:, 1]]),
+        ),
+        shape=(m, n),
+    )
+    D = sp.csr_matrix(
+        (
+            np.c_[rs.randn(n, 3), np.ones(n)].ravel(),
+            (np.repeat(np.arange(n), 4), np.arange(4 * n)),
+        ),
+        shape=(n, 4 * n),
+    )
+    X = sp.vstack([5.0 * sp.kron(M, sp.identity(4)), D]).tocsr()
+    b = sp.csr_matrix(np.vstack([np.zeros((4 * m, 3)), rs.randn(n, 3)]))
+    with pytest.warns(UserWarning, match="suitesparse"):
+        x = nicp.spsolve(X, b)
+    expected = general_spsolve((X.T @ X).tocsc(), (X.T @ b).toarray())
+    np.testing.assert_allclose(x, expected, rtol=1e-8, atol=1e-10)
+
+
+def test_a_singular_system_without_damping_raises(no_cholmod) -> None:
+    X, b = _rank_deficient_problem()
+    with pytest.warns(UserWarning, match="suitesparse"), pytest.raises(RuntimeError):
+        nicp.spsolve(X, b)
