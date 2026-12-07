@@ -54,6 +54,12 @@ Fixed:
   symmetric positive definite, and are now factorised as such (SuperLU in symmetric mode, with a
   symmetric fill-reducing ordering and no pivoting). ``spsolve``'s general LU took 39 s for a
   solve on the 53,349-vertex builtin template, against 8.5 s, for the same solution to 1e-10.
+- NICP works with scikit-sparse 0.5, and keeps CHOLMOD's analysis across its iterations
+  (`#122`_). scikit-sparse 0.5 removed ``cholesky_AAt``, so NICP fell back to scipy, warning that
+  suitesparse was not installed. It now uses ``CholeskyFactor``, analysing the systems' sparsity
+  once and refactorising each iteration's values on it (``FactorCache``). Template → james: 90 s,
+  against 190 s with scipy and 770 s before. scikit-sparse < 0.5 is no longer supported (it falls
+  back to scipy).
 
 Also fixed (`#97`_): ``mesh.view_landmarks()`` (and ``view_landmarks()`` on a point cloud) raised
 ``ValueError: Invalid RGBA argument: None`` unless a ``marker_colour`` was given. menpo passes
@@ -107,6 +113,7 @@ the API docs. Composing menpo's homogeneous transforms needs no casts (menpo/men
 
 Github Pull Requests
 ....................
+- `#122`_ NICP uses scikit-sparse 0.5's CHOLMOD and keeps its analysis across iterations: 8.6x faster (@patricksnape)
 - `#121`_ NICP's scipy fallback factorises the normal equations as symmetric: 4.5x faster (@patricksnape)
 - `#113`_ Type ShapeModel by its shapes, and check the shape model before masking it (@patricksnape)
 - `#112`_ Use menpo's barycentric methods; deprecate menpo3d.barycentric and menpo3d.closest_point (@patricksnape)
@@ -131,6 +138,7 @@ Github Pull Requests
 .. _#101: https://github.com/menpo/menpo3d/pull/101
 .. _#111: https://github.com/menpo/menpo3d/pull/111
 .. _#112: https://github.com/menpo/menpo3d/pull/112
+.. _#122: https://github.com/menpo/menpo3d/pull/122
 .. _#121: https://github.com/menpo/menpo3d/pull/121
 .. _#113: https://github.com/menpo/menpo3d/pull/113
 
