@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, TYPE_CHECKING
+from typing import Any, Final, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -48,14 +48,49 @@ def pixels_to_check(
 
 def pixel_locations_and_tri_indices(
     mesh: ColouredTriMesh | TriMesh,
+    image_shape: Sequence[int] | None = None,
 ) -> tuple[NDArray[Any], NDArray[Any]]:
-    vertex_trilist = mesh.points[mesh.trilist]
-    start = np.floor(vertex_trilist.min(axis=1)[:, :2])
-    end = np.ceil(vertex_trilist.max(axis=1)[:, :2])
-    start = start.astype(int)
-    end = end.astype(int)
-    n_sites = np.prod((end - start), axis=1).sum()
+    r"""
+    Every pixel site in the bounding box of every triangle, and the index of
+    the triangle each belongs to.
+
+    Parameters
+    ----------
+    mesh : `menpo.shape.TriMesh`
+        The mesh, its first two coordinates in pixels (row, column).
+    image_shape : ``(height, width)`` or ``None``, optional
+        If given, the boxes are clipped to the image first, so that a mesh
+        much larger than the image (or far outside it) gives no more sites
+        than the image has per triangle; triangles with a vertex that is not
+        finite give none.
+
+    Returns
+    -------
+    pixel_locations : ``(n_pixels, 2)`` `ndarray` of `int`
+    tri_indices : ``(n_pixels,)`` `ndarray` of `int`
+    """
+    start, end = _bounding_boxes(mesh, image_shape)
+    n_sites = int(np.prod((end - start), axis=1).sum())
     return pixels_to_check(start, end, n_sites)
+
+
+def _bounding_boxes(
+    mesh: ColouredTriMesh | TriMesh, image_shape: Sequence[int] | None = None
+) -> tuple[NDArray[Any], NDArray[Any]]:
+    # the pixel boxes of the triangles, start included and end not, clipped to the image (in floating point, so
+    # coordinates far outside it cannot overflow the integers) if its shape is given
+    vertex_trilist = mesh.points[mesh.trilist][..., :2]
+    start = np.floor(vertex_trilist.min(axis=1))
+    end = np.ceil(vertex_trilist.max(axis=1))
+    if image_shape is not None:
+        shape = np.array([int(image_shape[0]), int(image_shape[1])])
+        start = np.clip(start, 0, shape)
+        end = np.clip(end, 0, shape)
+        end = np.maximum(end, start)
+        not_finite = ~np.isfinite(vertex_trilist).all(axis=(1, 2))
+        start[not_finite] = 0
+        end[not_finite] = 0
+    return start.astype(int), end.astype(int)
 
 
 def alpha_beta(
@@ -117,62 +152,84 @@ def location_to_index(xy: NDArray[Any], width: int) -> NDArray[Any]:
     return xy[:, 0] * width + xy[:, 1]
 
 
+#: the most pixel sites :func:`rasterize_barycentric_coordinates` examines at once
+MAX_SITES_PER_CHUNK: Final[int] = 1 << 22
+
+
 def rasterize_barycentric_coordinates(
-    mesh: ColouredTriMesh | TriMesh, image_shape: Sequence[Any]
+    mesh: ColouredTriMesh | TriMesh,
+    image_shape: Sequence[Any],
+    max_sites_per_chunk: int = MAX_SITES_PER_CHUNK,
 ) -> tuple[NDArray[Any], NDArray[Any], NDArray[Any]]:
+    r"""
+    The nearest triangle and its barycentric coordinates at every pixel a mesh covers.
+
+    The mesh's first two coordinates are the pixel (row, column) and the third
+    the depth: at each pixel the triangle with the smallest depth is kept.
+    Each triangle's pixel box is clipped to the image, and the triangles are
+    examined in chunks of at most ``max_sites_per_chunk`` pixel sites (or one
+    triangle, if it alone has more) against a depth buffer the size of the
+    image, so the memory used is bounded whatever the mesh's size and
+    position. Triangles with a vertex that is not finite are left out.
+
+    Parameters
+    ----------
+    mesh : `menpo.shape.TriMesh`
+        The mesh in image coordinates.
+    image_shape : ``(height, width)``
+        The image's shape.
+    max_sites_per_chunk : `int`, optional
+        The most pixel sites examined at once.
+
+    Returns
+    -------
+    yx : ``(n_pixels, 2)`` `ndarray` of `int`
+        The pixels covered, in row-major order.
+    bcoords : ``(n_pixels, 3)`` `ndarray`
+        The barycentric coordinates of each pixel in its triangle.
+    tri_indices : ``(n_pixels,)`` `ndarray` of `int`
+        The triangle at each pixel.
+    """
     height, width = int(image_shape[0]), int(image_shape[1])
-    # 1. Find all pixel-sites that may need to be rendered to
-    #    + the triangle that may partake in rendering
-    yx, tri_indices = pixel_locations_and_tri_indices(mesh)
-
-    # 2. Limit to only pixel sites in the image
-    out_of_bounds = np.logical_or(
-        np.any(yx < 0, axis=1), np.any((np.array([height, width]) - yx) <= 0, axis=1)
-    )
-    in_image = ~out_of_bounds
-    yx = yx[in_image]
-    tri_indices = tri_indices[in_image]
-
-    # # Optionally limit to subset of pixels
-    # if n_random_samples is not None:
-    #     # 2. Find the unique pixel sites
-    #     xy_u = unique_locations(yx, width, height)
-    #
-    #     xy_u = pixel_sample_uniform(xy_u, n_random_samples)
-    #     to_keep = np.in1d(location_to_index(yx, width),
-    #                       location_to_index(xy_u, width))
-    #     yx = yx[to_keep]
-    #     tri_indices = tri_indices[to_keep]
-
-    bcoords = xy_bcoords(mesh, tri_indices, yx)
-
-    # check the mask based on triangle containment
-    in_tri_mask = tri_containment(bcoords)
-
-    # use this mask on the pixels
-    yx = yx[in_tri_mask]
-    bcoords = bcoords[in_tri_mask]
-    tri_indices = tri_indices[in_tri_mask]
-
-    # Find the z values for all pixels and calculate the mask
-    z_values = z_values_for_bcoords(mesh, bcoords, tri_indices)
-
-    # argsort z from smallest to biggest - use this to sort all data
-    sort = np.argsort(z_values)
-    yx = yx[sort]
-    bcoords = bcoords[sort]
-    tri_indices = tri_indices[sort]
-
-    # make a unique id per-pixel location
-    pixel_index = yx[:, 0] * width + yx[:, 1]
-    # find the first instance of each pixel site by depth
-    _, z_buffer_mask = np.unique(pixel_index, return_index=True)
-
-    # mask the locations one last time
-    yx = yx[z_buffer_mask]
-    bcoords = bcoords[z_buffer_mask]
-    tri_indices = tri_indices[z_buffer_mask]
-    return yx, bcoords, tri_indices
+    start, end = _bounding_boxes(mesh, (height, width))
+    counts = np.prod(end - start, axis=1)
+    depth = np.full(height * width, np.inf)
+    nearest = np.full(height * width, -1)
+    nearest_bcoords = np.zeros((height * width, 3))
+    # chunks of consecutive triangles of at most max_sites_per_chunk sites (a larger triangle on its own)
+    with_sites = np.flatnonzero(counts)
+    cumulative = np.cumsum(counts[with_sites])
+    i = 0
+    while i < len(with_sites):
+        base = cumulative[i - 1] if i > 0 else 0
+        j = max(
+            int(np.searchsorted(cumulative, base + max_sites_per_chunk, side="right")),
+            i + 1,
+        )
+        tris = with_sites[i:j]
+        yx, local = pixels_to_check(start[tris], end[tris], int(counts[tris].sum()))
+        tri_indices = tris[local]
+        bcoords = xy_bcoords(mesh, tri_indices, yx)
+        inside = tri_containment(bcoords)
+        yx, bcoords, tri_indices = yx[inside], bcoords[inside], tri_indices[inside]
+        z = z_values_for_bcoords(mesh, bcoords, tri_indices)
+        pixel = yx[:, 0] * width + yx[:, 1]
+        # the nearest of this chunk at each pixel, then against the buffer
+        order = np.lexsort((z, pixel))
+        first = (
+            order[np.r_[True, pixel[order][1:] != pixel[order][:-1]]]
+            if len(order)
+            else order
+        )
+        nearer = z[first] < depth[pixel[first]]
+        first = first[nearer]
+        depth[pixel[first]] = z[first]
+        nearest[pixel[first]] = tri_indices[first]
+        nearest_bcoords[pixel[first]] = bcoords[first]
+        i = j
+    covered = np.flatnonzero(nearest >= 0)
+    yx = np.stack([covered // width, covered % width], axis=1)
+    return yx, nearest_bcoords[covered], nearest[covered]
 
 
 def rasterize_barycentric_coordinate_images(
