@@ -135,6 +135,11 @@ def clip_to_image_transform(width: int, height: int) -> Homogeneous:
     space coordinates. Note that the z axis of the clip space coordinates is
     ignored.
 
+    The image coordinates are menpo's, (row, column) with pixel ``i`` centred
+    at ``i``: OpenGL's pixel ``i`` covers ``[i, i + 1]`` of the window and is
+    sampled at its centre, so a point at clip ``x`` is at column
+    ``(x + 1) / 2 * width - 0.5``.
+
     Parameters
     ----------
     width: int
@@ -154,14 +159,14 @@ def clip_to_image_transform(width: int, height: int) -> Homogeneous:
     invert_y = Scale(np.array([1, -1]))
     # 3. [-1, 1] [-1, 1] -> [0, 2] [0, 2]
     t = Translation([1, 1])
-    # 4. [0, 2] [0, 2] -> [0, 1] [0, 1]
-    unit_scale = Scale(0.5, n_dims=2)
-    # 5. [0, 1] [0, 1] -> [0, w - 1] [0, h - 1]
-    im_scale = Scale(np.array([width - 1, height - 1]))
+    # 4. [0, 2] [0, 2] -> [0, w] [0, h]: OpenGL's window coordinates, pixel i covering [i, i + 1]
+    im_scale = Scale(np.array([width / 2, height / 2]))
+    # 5. to menpo's pixel coordinates, pixel i centred at i
+    centres = Translation([-0.5, -0.5])
     # 6. [0, w] [0, h] -> [0, h] [0, w]
     xy_yx = Homogeneous(np.array([[0, 1, 0], [1, 0, 0], [0, 0, 1]], dtype=np.float64))
     # reduce the full transform chain to a single affine matrix
-    transforms = [rem_z, invert_y, t, unit_scale, im_scale, xy_yx]
+    transforms = [rem_z, invert_y, t, im_scale, centres, xy_yx]
     # reduce the chain by composing in order
     chain = transforms[0]
     for transform in transforms[1:]:
@@ -227,12 +232,17 @@ def opengl_clip_matrix(
     cx = intrinsic_matrix.h_matrix[0, 2]
     cy = intrinsic_matrix.h_matrix[1, 2]
 
-    # This assumes the window coordinate system has y pointing down
+    # The intrinsic matrix maps a point in the camera's frame (x right, y down, z forward, as OpenCV and
+    # menpo3d's solve_pnp) to pixel (column, row) = (fx x / z + cx, fy y / z + cy), pixel i centred at i.
+    # gl_lookat_transform below turns that frame into OpenGL's eye space (y up, looking down -z), so in terms
+    # of OpenGL's eye coordinates the window position of pixel i's centre, i + 0.5, must come out of the
+    # perspective divide by w = -z:
+    #   x_ndc = (2 / W) (fx x / w + cx + 0.5) - 1
+    #   y_ndc = 1 - (2 / H) (fy (-y) / w + cy + 0.5)      (rows go down the image, OpenGL's y goes up)
     clip_fx = 2 * fx / image_width
-    clip_fy = -2 * fy / image_height
-    clip_cx = (image_width - 2 * cx) / image_width
-    clip_cy = (image_height - 2 * cy) / image_height
-
+    clip_fy = 2 * fy / image_height
+    clip_cx = (image_width - 2 * cx - 1) / image_width
+    clip_cy = (2 * cy + 1 - image_height) / image_height
     clip_matrix = Homogeneous(
         np.array(
             [
@@ -323,9 +333,6 @@ def estimate_near_and_far_planes(mesh: PointCloud) -> tuple[float, float]:
     ----------
     mesh : :map:`PointCloud` or subclass
         The mesh in eye space.
-    scale : float
-        How much to scale the mesh range by to ensure that the mesh is within the
-        near and far planes without worrying about numerical issues.
 
     Returns
     -------
@@ -335,9 +342,12 @@ def estimate_near_and_far_planes(mesh: PointCloud) -> tuple[float, float]:
         The far plane
     """
     near_bounds, far_bounds = mesh.bounds()
-    z_near, z_far = near_bounds[-1], far_bounds[-1]
-    # We assume that the mesh is already in eye space which means that it just
-    # has to be converted into clip space. In this case the mesh cannot be
-    # closer to the camera than 0 and the mesh is already as far away as it needs
-    # to be
-    return max(np.floor(z_near), 0), np.ceil(z_far)
+    z_near, z_far = float(near_bounds[-1]), float(far_bounds[-1])
+    # We assume that the mesh is already in eye space which means that it just has to be converted into clip
+    # space: leave a margin of a hundredth of the depth range (or of the depth, for a flat mesh) either side.
+    # The near plane must be in front of the camera.
+    margin = max(z_far - z_near, abs(z_far)) * 1e-2 or 1.0
+    near = z_near - margin
+    if near <= 0:
+        near = max(z_near, z_far) * 1e-3 if max(z_near, z_far) > 0 else 1e-3
+    return near, z_far + margin

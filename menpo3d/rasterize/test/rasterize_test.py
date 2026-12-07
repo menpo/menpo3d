@@ -6,7 +6,11 @@ import pytest
 import menpo3d.io as m3io
 from menpo.shape import ColouredTriMesh, TriMesh
 from menpo.transform import Translation, UniformScale
-from menpo3d.rasterize import GLRasterizer, rasterize_barycentric_coordinate_images
+from menpo3d.rasterize import (
+    GLRasterizer,
+    model_to_clip_transform,
+    rasterize_barycentric_coordinate_images,
+)
 from menpo3d.rasterize import cpu
 
 
@@ -82,7 +86,7 @@ def test_gl_rasterizes_a_coloured_mesh(gl_rasterizer):
 def test_gl_barycentric_coordinate_image(gl_rasterizer):
     # this raised "Unknown mesh type": the mesh was converted to a plain TriMesh
     mesh = a_coloured_bunny()
-    tri_indices, bcoords = gl_rasterizer.rasterize_barycentric_coordinate_image(mesh)
+    bcoords, tri_indices = gl_rasterizer.rasterize_barycentric_coordinate_image(mesh)
     mask = tri_indices.mask.pixels[0]
     assert mask.sum() > 1000
     assert np.all(tri_indices.pixels[0][mask] < mesh.n_tris)
@@ -99,3 +103,113 @@ def test_gl_and_cpu_cover_the_same_pixels(gl_rasterizer):
     intersection = (gl_mask & cpu_mask).sum()
     union = (gl_mask | cpu_mask).sum()
     assert intersection / union > 0.95
+
+
+def an_opencv_square(K, centre, z, half, facing_camera=True):
+    # a square at depth z in OpenCV camera space (x right, y down, z forward) whose projection through K is
+    # centred on pixel (row, column) = centre, half pixels across
+    f, cx, cy = K[0, 0], K[0, 2], K[1, 2]
+    row, col = centre
+    x0, y0, s = (col - cx) * z / f, (row - cy) * z / f, half * z / f
+    points = np.array(
+        [
+            [x0 - s, y0 - s, z],
+            [x0 + s, y0 - s, z],
+            [x0 + s, y0 + s, z],
+            [x0 - s, y0 + s, z],
+        ]
+    )
+    trilist = np.array([[0, 1, 2], [0, 2, 3]])
+    normal = np.cross(points[1] - points[0], points[2] - points[0])
+    if (normal[2] < 0) != facing_camera:
+        trilist = trilist[:, ::-1]
+    return ColouredTriMesh(points, trilist, colours=np.ones((4, 3)))
+
+
+@pytest.mark.parametrize("principal_point", [(40.0, 30.0), (46.0, 39.0)])
+def test_gl_draws_what_an_opencv_camera_sees_where_it_sees_it(
+    gl_rasterizer, principal_point
+):
+    # a camera's intrinsic matrix and points in its frame: the square is drawn (facing the camera, not culled), the
+    # right way up, around the pixel it projects to, and the rasterizer maps its centre to that pixel
+    from menpo.transform import Homogeneous
+
+    from menpo3d.rasterize.transform import opengl_clip_matrix
+
+    width, height, f = 80, 60, 100.0
+    cx, cy = principal_point
+    K = np.array([[f, 0, cx, 0], [0, f, cy, 0], [0, 0, 1, 0], [0, 0, 0, 1.0]])
+    r = GLRasterizer(width=width, height=height)
+    r.projection_matrix = opengl_clip_matrix(
+        Homogeneous(K), width, height, 1.0, 20.0
+    ).h_matrix
+    for centre in [(15, 20), (42, 61)]:
+        square = an_opencv_square(K, centre, 5.0, 3.0)
+        mask = r.rasterize_mesh(square).mask.pixels[0]
+        rows, cols = np.nonzero(mask)
+        assert len(rows) >= 36  # 6 x 6 pixel centres at least
+        assert (
+            abs(rows.mean() - centre[0]) <= 0.5 and abs(cols.mean() - centre[1]) <= 0.5
+        )
+        projected = r.model_to_image_transform.apply(
+            square.points.mean(axis=0, keepdims=True)
+        )[0]
+        np.testing.assert_allclose(projected, centre, atol=1e-6)
+
+
+def test_gl_and_cpu_barycentric_coordinates_agree(gl_rasterizer):
+    # the same triangle at the same pixel centres, with the same barycentric coordinates, in the same order
+    mesh = a_coloured_bunny()
+    r = GLRasterizer(
+        width=200, height=160, projection_matrix=model_to_clip_transform(mesh).h_matrix
+    )
+    bcoords_gl, tri_gl = r.rasterize_barycentric_coordinate_image(mesh)
+    in_image = r.model_to_image_transform.apply(mesh)
+    # depth: the CPU rasterizer keeps the smallest, GL the nearest in clip space
+    clip = r.model_to_clip_transform.apply(mesh.points)
+    bcoords_cpu, tri_cpu = rasterize_barycentric_coordinate_images(
+        TriMesh(np.column_stack([in_image.points[:, :2], clip[:, 2]]), mesh.trilist),
+        (160, 200),
+    )
+    gl_mask, cpu_mask = tri_gl.mask.pixels[0], tri_cpu.mask.pixels[0]
+    both = gl_mask & cpu_mask
+    assert both.sum() / (gl_mask | cpu_mask).sum() > 0.99
+    same = both & (tri_gl.pixels[0] == tri_cpu.pixels[0])
+    assert same.sum() / both.sum() > 0.99
+    # GPUs snap vertices to a sub-pixel grid (typically 1/256 pixel): on triangles a few pixels across that is
+    # about 1e-3 in barycentric coordinates (it halves as the resolution doubles). Half a pixel off, as the
+    # image transform was, is 0.1 or more
+    difference = np.abs(bcoords_gl.pixels[:, same] - bcoords_cpu.pixels[:, same])
+    assert np.median(difference) < 5e-4
+    assert np.percentile(difference, 99) < 5e-3
+
+
+def test_the_near_and_far_planes_contain_the_mesh():
+    from menpo.shape import PointCloud
+
+    from menpo3d.rasterize.transform import estimate_near_and_far_planes
+
+    # a sub-unit depth range, and a flat mesh at a whole-number depth: both rendered nothing
+    for z in (np.array([0.3, 0.4, 0.5]), np.array([2.0, 2.0, 2.0])):
+        points = np.column_stack([np.zeros(3), np.zeros(3), z])
+        near, far = estimate_near_and_far_planes(PointCloud(points))
+        assert 0 < near < z.min() and z.max() < far
+
+
+def test_gl_textures_do_not_wrap_around(gl_rasterizer):
+    # a quad filling the viewport, textured left half red and right half blue: the leftmost pixels are red (with
+    # the texture repeating, they blended with the blue of the opposite edge)
+    from menpo.image import Image
+    from menpo.shape import TexturedTriMesh
+
+    points = np.array([[-1.0, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]])
+    tcoords = np.array([[0.0, 0], [1, 0], [1, 1], [0, 1]])
+    pixels = np.zeros((3, 2, 2))
+    pixels[0, :, 0] = 1
+    pixels[2, :, 1] = 1
+    quad = TexturedTriMesh(
+        points, tcoords, Image(pixels), trilist=np.array([[0, 1, 2], [0, 2, 3]])
+    )
+    image = GLRasterizer(width=64, height=64).rasterize_mesh(quad)
+    left = image.pixels[:, 32, 0]
+    assert left[0] > 0.95 and left[2] < 0.05, left
