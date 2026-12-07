@@ -10,12 +10,13 @@ def test_solvepnp() -> None:
     template = m3dio.import_builtin_asset.template_ply()
     image = mio.import_builtin_asset.lenna_png()
 
-    # Comes from running 100 times and taking the mean
+    # The mean of 30 runs, with the principal point at the image's centre, ((W - 1) / 2, (H - 1) / 2). With
+    # (W / 2, H / 2), as before, the translation was half a pixel sideways: 0.5 * z / f = 500 further along x and y
     expected = np.array(
         [
-            [0.9188, 0.1053, 0.3804, -622.7377],
-            [0.0395, -0.9834, 0.1769, 28059.479],
-            [0.3927, -0.1475, -0.9077, 512972.2382],
+            [0.9192, 0.1052, 0.3795, -114.504],
+            [0.0398, -0.9836, 0.1761, 28553.923],
+            [0.3918, -0.1467, -0.9083, 513072.37],
             [0.0, 0.0, 0.0, 1.0],
         ]
     )
