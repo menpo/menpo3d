@@ -50,6 +50,18 @@ Fixed:
   points are, and is a list of triangles, not a boolean mask compared with triangle numbers
   (`#100`_). Only ``mask_edges`` and ``prop_omitted_edges``, reported with every iteration,
   change; the result of NICP does not.
+- Cameras (`#118`_): ``OrthographicProjection`` and ``PerspectiveProjection`` take a
+  ``principal_point`` (row, column), which defaults to the image's centre,
+  ``((height - 1) / 2, (width - 1) / 2)`` (the new ``menpo3d.camera.image_centre``): pixel ``i`` is
+  centred at ``i`` in menpo and OpenCV, so ``(height / 2, width / 2)``, as before, was half a pixel
+  off the centre. ``pinhole_intrinsic_matrix`` puts its principal point there too, so PnP and the
+  cameras agree; a PnP translation moves by half a pixel's worth. Cameras pickled before keep their
+  ``(height / 2, width / 2)``. ``PerspectiveProjection.init_from_2d_projected_shape`` is **removed**:
+  it made an *orthographic* camera from a perspective PnP pose (347 pixels off); use
+  ``PerspectiveCamera.init_from_2d_projected_shape``.
+- ``solve_pnp`` gives OpenCV the initial translation as a column: flat, it gave a garbage pose even
+  from the true one. It refuses fewer than 4 points, a different number of 2D and 3D points, and 3D
+  points on a line, and its docstrings say the 2D points are (row, column).
 
 Also fixed (`#97`_): ``mesh.view_landmarks()`` (and ``view_landmarks()`` on a point cloud) raised
 ``ValueError: Invalid RGBA argument: None`` unless a ``marker_colour`` was given. menpo passes
@@ -103,6 +115,7 @@ the API docs. Composing menpo's homogeneous transforms needs no casts (menpo/men
 
 Github Pull Requests
 ....................
+- `#118`_ The principal point is the image's centre; PnP starts from its initial pose (@patricksnape)
 - `#113`_ Type ShapeModel by its shapes, and check the shape model before masking it (@patricksnape)
 - `#112`_ Use menpo's barycentric methods; deprecate menpo3d.barycentric and menpo3d.closest_point (@patricksnape)
 - `#108`_ The CPU rasterizer builds its masks without BooleanImage (@patricksnape)
@@ -126,6 +139,7 @@ Github Pull Requests
 .. _#101: https://github.com/menpo/menpo3d/pull/101
 .. _#111: https://github.com/menpo/menpo3d/pull/111
 .. _#112: https://github.com/menpo/menpo3d/pull/112
+.. _#118: https://github.com/menpo/menpo3d/pull/118
 .. _#113: https://github.com/menpo/menpo3d/pull/113
 
 0.10.0 (2026/11/21)

@@ -14,11 +14,55 @@ from menpo.base import Vectorizable
 from menpo.transform import Homogeneous, Rotation, Transform, Translation
 
 
+def image_centre(image_shape: Sequence[Any]) -> NDArray[Any]:
+    r"""The centre of an image, (row, column), with pixel ``i`` centred at ``i``.
+
+    As menpo's images (and OpenCV's) have it: ``((height - 1) / 2, (width - 1) / 2)``.
+    """
+    return (np.asarray(image_shape[:2], dtype=float) - 1) / 2
+
+
 class OrthographicProjection(Transform, Vectorizable):
-    def __init__(self, focal_length: float, image_shape: Sequence[Any]) -> None:
+    r"""A scaled orthographic projection into an image.
+
+    A point ``(x, y, z)`` in the camera's frame (x right, y down) goes to
+    ``(row, column, depth) = (f y + c_row, f x + c_col, z)``.
+
+    Parameters
+    ----------
+    focal_length : `float`
+        The scale, in pixels.
+    image_shape : ``(height, width)``
+        The image's shape.
+    principal_point : ``(row, column)`` or ``None``, optional
+        Where the camera's axis meets the image; ``None`` is the image's
+        centre, ``((height - 1) / 2, (width - 1) / 2)`` (pixel ``i`` centred at
+        ``i``, as menpo's and OpenCV's images have it).
+    """
+
+    def __init__(
+        self,
+        focal_length: float,
+        image_shape: Sequence[Any],
+        principal_point: Sequence[float] | NDArray[Any] | None = None,
+    ) -> None:
         self.focal_length = focal_length
         self.height = image_shape[0]
         self.width = image_shape[1]
+        self.principal_point = (
+            image_centre(image_shape)
+            if principal_point is None
+            else np.asarray(principal_point, dtype=float)
+        )
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        # pickled before the principal point was kept: they projected through (height / 2, width / 2)
+        if "principal_point" not in state:
+            state = dict(state)
+            state["principal_point"] = (
+                np.array([state["height"], state["width"]], dtype=float) / 2
+            )
+        self.__dict__.update(state)
 
     @property
     def n_dims(self) -> int:
@@ -36,8 +80,7 @@ class OrthographicProjection(Transform, Vectorizable):
 
     def _apply(self, x: NDArray[Any], **kwargs: Any) -> NDArray[Any]:
         f = self.focal_length
-        c_x = self.width / 2
-        c_y = self.height / 2
+        c_y, c_x = self.principal_point
 
         output = np.empty_like(x)
         output[:, 0] = (f * x[:, 1]) + c_y
@@ -48,10 +91,16 @@ class OrthographicProjection(Transform, Vectorizable):
 
 
 class PerspectiveProjection(OrthographicProjection):
+    r"""A pinhole projection into an image.
+
+    A point ``(x, y, z)`` in the camera's frame (x right, y down, z forward)
+    goes to ``(row, column, depth) = (f y / z + c_row, f x / z + c_col, z)``.
+    The parameters are :class:`OrthographicProjection`'s.
+    """
+
     def _apply(self, x: NDArray[Any], **kwargs: Any) -> NDArray[Any]:
         f = self.focal_length
-        c_x = self.width / 2
-        c_y = self.height / 2
+        c_y, c_x = self.principal_point
 
         output = np.empty_like(x)
         output[:, 0] = (f * x[:, 1]) / x[:, 2] + c_y
@@ -59,34 +108,6 @@ class PerspectiveProjection(OrthographicProjection):
         output[:, 2] = x[:, 2]
 
         return output
-
-    @classmethod
-    def init_from_2d_projected_shape(
-        cls,
-        points_3d: PointCloud,
-        points_image: PointCloud,
-        image_shape: Sequence[Any],
-        focal_length: float | None = None,
-        distortion_coeffs: NDArray[Any] | None = None,
-    ) -> OrthographicCamera:
-        from menpo3d.correspond import solve_pnp  # Avoid circular import
-
-        if focal_length is None:
-            # same default as pinhole_intrinsic_matrix
-            focal_length = max(image_shape[0], image_shape[1])
-        model_view_t, _ = solve_pnp(
-            points_image,
-            points_3d,
-            pinhole_intrinsic_matrix(
-                image_shape[0], image_shape[1], focal_length=focal_length
-            ),
-            distortion_coefficients=distortion_coeffs,
-        )
-        rotation = Rotation(model_view_t.h_matrix[:3, :3])
-        translation = Translation(model_view_t.h_matrix[:3, -1])
-        return OrthographicCamera(
-            rotation, translation, OrthographicProjection(focal_length, image_shape)
-        )
 
 
 class OrthographicCamera(Vectorizable):
@@ -209,7 +230,8 @@ def pinhole_intrinsic_matrix(
 ) -> Homogeneous:
     r"""
     Create a basic "pinhole" type camera intrinsic matrix. Focal length is in pixels
-    and principal point is in the image center. Note this follows OpenCV image
+    and principal point is in the image center, ``((width - 1) / 2, (height - 1) / 2)``
+    (pixel ``i`` centred at ``i``, as OpenCV and menpo have it). Note this follows OpenCV image
     conventions and thus the "first" axis is the x-axis rather than the typical
     menpo convention of the "first" axis being the y-axis.
 
@@ -235,11 +257,12 @@ def pinhole_intrinsic_matrix(
     """
     if focal_length is None:
         focal_length = max(image_height, image_width)
+    c_y, c_x = image_centre((image_height, image_width))
     return Homogeneous(
         np.array(
             [
-                [focal_length, 0, image_width / 2, 0],
-                [0, focal_length, image_height / 2, 0],
+                [focal_length, 0, c_x, 0],
+                [0, focal_length, c_y, 0],
                 [0, 0, 1, 0],
                 [0, 0, 0, 1],
             ]

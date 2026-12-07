@@ -46,11 +46,11 @@ def solve_pnp(
     Parameters
     ----------
     points_2d : :map`Pointcloud` or subclass
-        The 2D points in the image to solve the PnP problem with.
+        The 2D points in the image, in menpo's (row, column) order, to solve
+        the PnP problem with (at least 4, corresponding to ``points_3d``).
     points_3d : :map`Pointcloud` or subclass
-        The 3D points to solve the PnP problem with
-    group : str, optional
-        The name of the landmark group
+        The 3D points to solve the PnP problem with; they must not all lie on a
+        line.
     intrinsic_matrix : :map`Homogeneous`
         The intrinsic matrix - if the intrinsic matrix is unknow please see
         usage of pinhole_intrinsic_matrix()
@@ -79,6 +79,16 @@ def solve_pnp(
     """
     import cv2
 
+    if points_2d.n_points != points_3d.n_points:
+        raise ValueError(
+            f"{points_2d.n_points} image points for {points_3d.n_points} 3D points"
+        )
+    if points_3d.n_points < 4:
+        raise ValueError(f"PnP needs at least 4 points, not {points_3d.n_points}")
+    centred = points_3d.points - points_3d.points.mean(axis=0)
+    singular_values = np.linalg.svd(centred, compute_uv=False)
+    if singular_values[1] <= 1e-9 * singular_values[0]:
+        raise ValueError("The 3D points lie on a line: their pose is not determined")
     if distortion_coefficients is None:
         distortion_coefficients = np.zeros(4)
 
@@ -90,7 +100,8 @@ def solve_pnp(
             )
         else:
             r_vec = cv2.Rodrigues(initial_transform.h_matrix[:3, :3])[0]
-            t_vec = initial_transform.h_matrix[:3, -1].ravel()
+            # a column, as OpenCV expects: a flat (3,) gave a garbage pose even from the true one
+            t_vec = initial_transform.h_matrix[:3, -1].reshape(3, 1).copy()
 
     converged, r_vec, t_vec, _ = cv2.solvePnPRansac(
         points_3d.points,
@@ -176,30 +187,30 @@ def solve_pnp_landmarks(
 
     Examples
     --------
-    >>> from camera import pinhole_intrinsic_matrix
-    >>> from menpo3d.correspond import solve_pnp
-    >>> from menpo3d.rasterize.transform import (
-    >>>      opengl_clip_matrix_from_mesh
-    >>> )
-    >>> template = m3dio.import_builtin_asset.template_ply()
+    >>> import menpo.io as mio
+    >>> import menpo3d.io as m3io
+    >>> from menpo3d.camera import pinhole_intrinsic_matrix
+    >>> from menpo3d.correspond import solve_pnp_landmarks
+    >>> from menpo3d.rasterize import GLRasterizer
+    >>> from menpo3d.rasterize.transform import opengl_clip_matrix_from_mesh
+    >>> template = m3io.import_builtin_asset.template_ply()
     >>> image = mio.import_builtin_asset.lenna_png()
 
-    >>> # Project the mesh back into the image
-    >>> model_view_t, proj_t = solve_pnp(image, template, group="LJSON")
+    >>> # Project the mesh's landmarks into the image (both have a group "LJSON")
+    >>> model_view_t, proj_t = solve_pnp_landmarks(image, template, group="LJSON")
     >>> mesh_to_image = model_view_t.compose_before(proj_t)
-    >>> image.landmarks['projected'] = mesh_to_image.apply(template.landmarks['LJSON'])
+    >>> image.landmarks["projected"] = mesh_to_image.apply(template.landmarks["LJSON"])
 
-    >>> # Rasterize the mesh into the image
+    >>> # Rasterize the mesh into the image, through the same camera
     >>> opengl_proj_t = opengl_clip_matrix_from_mesh(
-    >>>     pinhole_intrinsic_matrix(image_height=image.height, image_width=image.width),
-    >>>     image.width,
-    >>>     image.height,
-    >>>     view_t.apply(template),
-    >>>     invert_y_axis=False,
-    >>> )
+    ...     pinhole_intrinsic_matrix(image.height, image.width),
+    ...     image.width,
+    ...     image.height,
+    ...     model_view_t.apply(template),
+    ... )
     >>> rasterizer = GLRasterizer(height=image.height, width=image.width,
-    >>>                           model_matrix=model_view_t.h_matrix,
-    >>>                           projection_matrix=opengl_proj_t.h_matrix)
+    ...                           model_matrix=model_view_t.h_matrix,
+    ...                           projection_matrix=opengl_proj_t.h_matrix)
     >>> rasterized_image = rasterizer.rasterize_mesh(template)
     """
     if intrinsic_matrix is None:
