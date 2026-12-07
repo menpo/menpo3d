@@ -78,10 +78,11 @@ def _bounding_boxes(
     mesh: ColouredTriMesh | TriMesh, image_shape: Sequence[int] | None = None
 ) -> tuple[NDArray[Any], NDArray[Any]]:
     # the pixel boxes of the triangles, start included and end not, clipped to the image (in floating point, so
-    # coordinates far outside it cannot overflow the integers) if its shape is given
+    # coordinates far outside it cannot overflow the integers) if its shape is given. A pixel centre on the box's
+    # far edge (a vertex at a whole-number coordinate) is in it: the end is the floor plus one, not the ceiling
     vertex_trilist = mesh.points[mesh.trilist][..., :2]
-    start = np.floor(vertex_trilist.min(axis=1))
-    end = np.ceil(vertex_trilist.max(axis=1))
+    start = np.ceil(vertex_trilist.min(axis=1))
+    end = np.floor(vertex_trilist.max(axis=1)) + 1
     if image_shape is not None:
         shape = np.array([int(image_shape[0]), int(image_shape[1])])
         start = np.clip(start, 0, shape)
@@ -124,9 +125,17 @@ def xy_bcoords(
     return bcoords
 
 
+#: how far outside a triangle (in barycentric coordinates) a pixel centre may be and still count as in it: a centre
+#: exactly on an edge shared by two triangles can fall just outside both to rounding, leaving a hole
+CONTAINMENT_TOLERANCE: Final[float] = 1e-9
+
+
 def tri_containment(bcoords: NDArray[Any]) -> NDArray[Any]:
     alpha, beta, _ = bcoords.T
-    return np.logical_and(np.logical_and(alpha >= 0, beta >= 0), alpha + beta <= 1)
+    t = CONTAINMENT_TOLERANCE
+    return np.logical_and(
+        np.logical_and(alpha >= -t, beta >= -t), alpha + beta <= 1 + t
+    )
 
 
 def z_values_for_bcoords(
@@ -160,6 +169,7 @@ def rasterize_barycentric_coordinates(
     mesh: ColouredTriMesh | TriMesh,
     image_shape: Sequence[Any],
     max_sites_per_chunk: int = MAX_SITES_PER_CHUNK,
+    perspective_correct: bool = False,
 ) -> tuple[NDArray[Any], NDArray[Any], NDArray[Any]]:
     r"""
     The nearest triangle and its barycentric coordinates at every pixel a mesh covers.
@@ -180,6 +190,16 @@ def rasterize_barycentric_coordinates(
         The image's shape.
     max_sites_per_chunk : `int`, optional
         The most pixel sites examined at once.
+    perspective_correct : `bool`, optional
+        Whether the depth is a perspective camera's (the distance along its
+        axis, all positive, as :map:`PerspectiveCamera` gives it): then the
+        reciprocal of the depth, not the depth, is linear across a triangle in
+        the image, so the depth test interpolates it, and the barycentric
+        coordinates returned are those of the point on the 3D triangle seen at
+        the pixel (each weighted by the reciprocal of its vertex's depth). By
+        default the image coordinates are an affine (orthographic) view, and
+        the barycentric coordinates are those of the pixel in the projected
+        triangle.
 
     Returns
     -------
@@ -212,7 +232,16 @@ def rasterize_barycentric_coordinates(
         bcoords = xy_bcoords(mesh, tri_indices, yx)
         inside = tri_containment(bcoords)
         yx, bcoords, tri_indices = yx[inside], bcoords[inside], tri_indices[inside]
-        z = z_values_for_bcoords(mesh, bcoords, tri_indices)
+        if perspective_correct:
+            inverse_depth = 1 / mesh.points[mesh.trilist[tri_indices], -1]
+            weighted = bcoords * inverse_depth
+            # the depth is the reciprocal of the interpolated reciprocal; the point on the 3D triangle has the
+            # depth-weighted coordinates
+            interpolated = weighted.sum(axis=1)
+            z = 1 / interpolated
+            bcoords = weighted / interpolated[:, None]
+        else:
+            z = z_values_for_bcoords(mesh, bcoords, tri_indices)
         pixel = yx[:, 0] * width + yx[:, 1]
         # the nearest of this chunk at each pixel, then against the buffer
         order = np.lexsort((z, pixel))
@@ -233,10 +262,19 @@ def rasterize_barycentric_coordinates(
 
 
 def rasterize_barycentric_coordinate_images(
-    mesh: ColouredTriMesh | TriMesh, image_shape: Sequence[int]
+    mesh: ColouredTriMesh | TriMesh,
+    image_shape: Sequence[int],
+    perspective_correct: bool = False,
 ) -> tuple[MaskedImage, MaskedImage]:
+    r"""
+    :func:`rasterize_barycentric_coordinates` as images: the barycentric
+    coordinates and the triangle index at each pixel, masked where the mesh is
+    seen.
+    """
     h, w = image_shape
-    yx, bcoords, tri_indices = rasterize_barycentric_coordinates(mesh, image_shape)
+    yx, bcoords, tri_indices = rasterize_barycentric_coordinates(
+        mesh, image_shape, perspective_correct=perspective_correct
+    )
 
     tri_indices_img = np.zeros((1, h, w), dtype=int)
     bcoords_img = np.zeros((3, h, w))

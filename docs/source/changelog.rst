@@ -92,6 +92,17 @@ Fixed:
   image and works through the triangles in chunks against a depth buffer the size of the
   image (``max_sites_per_chunk``); triangles with a vertex that is not finite are left out.
   The pixels, triangles and barycentric coordinates are the same as before.
+- The CPU rasterizer covers the pixels on a triangle's far edges and leaves no holes on shared
+  edges (`#116`_): a triangle's box ended exclusively at the ceiling of its extent, so a pixel
+  centre on its far edge (a quad with whole-number corners covered 81 of its 100 pixels) was
+  dropped, and a pixel centre exactly on an edge shared by two triangles could fall outside both to
+  rounding. ``rasterize_barycentric_coordinates`` and ``rasterize_barycentric_coordinate_images``
+  take ``perspective_correct`` (default ``False``, as before): for a perspective camera's depths it
+  interpolates their reciprocal, which is what is linear in the image, for the depth test, and
+  returns the barycentric coordinates of the point on the 3D triangle. Interpolating the depth
+  itself kept the wrong surface where triangles overlap at different depths.
+  ``rasterize_shape_image_from_barycentric_coordinate_images`` has a channel per coordinate: it took
+  the mesh's colour channels, and crashed for one-channel colours.
 
 Also fixed (`#97`_): ``mesh.view_landmarks()`` (and ``view_landmarks()`` on a point cloud) raised
 ``ValueError: Invalid RGBA argument: None`` unless a ``marker_colour`` was given. menpo passes
@@ -147,6 +158,7 @@ Github Pull Requests
 ....................
 - `#118`_ The principal point is the image's centre; PnP starts from its initial pose (@patricksnape)
 - `#115`_ The OpenGL rasterizer draws upright, at menpo's pixel centres, with the right triangles (@patricksnape)
+- `#116`_ The CPU rasterizer covers edges, leaves no holes, and can interpolate for a perspective camera (@patricksnape)
 - `#114`_ The CPU rasteriser uses bounded memory (@patricksnape)
 - `#113`_ Type ShapeModel by its shapes, and check the shape model before masking it (@patricksnape)
 - `#112`_ Use menpo's barycentric methods; deprecate menpo3d.barycentric and menpo3d.closest_point (@patricksnape)
@@ -173,6 +185,7 @@ Github Pull Requests
 .. _#112: https://github.com/menpo/menpo3d/pull/112
 .. _#118: https://github.com/menpo/menpo3d/pull/118
 .. _#115: https://github.com/menpo/menpo3d/pull/115
+.. _#116: https://github.com/menpo/menpo3d/pull/116
 .. _#114: https://github.com/menpo/menpo3d/pull/114
 .. _#113: https://github.com/menpo/menpo3d/pull/113
 
