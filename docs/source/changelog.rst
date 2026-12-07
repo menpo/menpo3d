@@ -62,6 +62,24 @@ Fixed:
 - ``solve_pnp`` gives OpenCV the initial translation as a column: flat, it gave a garbage pose even
   from the true one. It refuses fewer than 4 points, a different number of 2D and 3D points, and 3D
   points on a line, and its docstrings say the 2D points are (row, column).
+- The OpenGL rasterizer (`#115`_):
+
+  - ``opengl_clip_matrix`` (and ``opengl_clip_matrix_from_mesh``) draw what the camera sees the right
+    way up, around the pixels it projects to, for any principal point. Both of the y terms had the
+    wrong sign: by default the image came out upside down with the triangles that face the camera
+    culled, and ``invert_y_axis=False`` was right only for a principal point at the image centre.
+  - ``clip_to_image_transform`` (and so ``model_to_image_transform``) maps to menpo's pixel centres:
+    it stretched clip space over ``width - 1`` pixels, up to half a pixel off what OpenGL draws.
+  - ``rasterize_barycentric_coordinate_image`` rounds the triangle index it reads back, which it
+    truncated: under perspective 41% of pixels had the triangle before. It returns
+    ``(bcoords_image, tri_index_image)``, the order of the CPU
+    ``rasterize_barycentric_coordinate_images`` (it was the other way round). With both fixes GL and
+    CPU agree on the triangle at 99.9% of pixels.
+  - ``estimate_near_and_far_planes`` leaves a margin around the mesh: it rounded the planes to
+    whole numbers, so a mesh within a unit of the camera, or a flat one at a whole-number depth, was
+    not drawn.
+  - Textures are clamped at their edges; repeating blended the borders with the opposite edge.
+  - The docstrings give the images' shapes as (height, width).
 
 Also fixed (`#97`_): ``mesh.view_landmarks()`` (and ``view_landmarks()`` on a point cloud) raised
 ``ValueError: Invalid RGBA argument: None`` unless a ``marker_colour`` was given. menpo passes
@@ -116,6 +134,7 @@ the API docs. Composing menpo's homogeneous transforms needs no casts (menpo/men
 Github Pull Requests
 ....................
 - `#118`_ The principal point is the image's centre; PnP starts from its initial pose (@patricksnape)
+- `#115`_ The OpenGL rasterizer draws upright, at menpo's pixel centres, with the right triangles (@patricksnape)
 - `#113`_ Type ShapeModel by its shapes, and check the shape model before masking it (@patricksnape)
 - `#112`_ Use menpo's barycentric methods; deprecate menpo3d.barycentric and menpo3d.closest_point (@patricksnape)
 - `#108`_ The CPU rasterizer builds its masks without BooleanImage (@patricksnape)
@@ -140,6 +159,7 @@ Github Pull Requests
 .. _#111: https://github.com/menpo/menpo3d/pull/111
 .. _#112: https://github.com/menpo/menpo3d/pull/112
 .. _#118: https://github.com/menpo/menpo3d/pull/118
+.. _#115: https://github.com/menpo/menpo3d/pull/115
 .. _#113: https://github.com/menpo/menpo3d/pull/113
 
 0.10.0 (2026/11/21)

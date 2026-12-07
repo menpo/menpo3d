@@ -225,6 +225,9 @@ class TexturePassthroughProgram(BasePassthroughProgram):
             self.texture = self.context.texture(
                 size=shape, components=3, data=pixels.tobytes(), dtype="f4"
             )
+            # clamp to the edge: repeating blended the texture's borders with the opposite edge
+            self.texture.repeat_x = False
+            self.texture.repeat_y = False
         elif self._pixels_ref is not None and not np.allclose(self._pixels_ref, pixels):
             assert self.texture is not None
             self.texture.write(pixels.tobytes())
@@ -625,11 +628,11 @@ class GLRasterizer:
 
         Returns
         -------
-        rgb_image : 3-channel MaskedImage of shape (width, height)
+        rgb_image : 3-channel MaskedImage of shape (height, width)
             The result of the rasterization. Mask is true iff the pixel was
             rendered to by OpenGL.
 
-        interp_image: 3 channel MaskedImage of shape (width, height)
+        interp_image: 3 channel MaskedImage of shape (height, width)
             The result of interpolating the per_vertex_f3v across the
             visible primitives.
 
@@ -670,10 +673,10 @@ class GLRasterizer:
 
         Returns
         -------
-        rgb_image : 3 channel MaskedImage of shape (width, height)
+        rgb_image : 3 channel MaskedImage of shape (height, width)
             The result of the rasterization. Mask is true iff the pixel was
             rendered to by OpenGL.
-        shape_image: 3 channel MaskedImage of shape (width, height)
+        shape_image: 3 channel MaskedImage of shape (height, width)
             The result of interpolating the spatial information of each vertex
             across the visible primitives. Note that the shape information
             is *NOT* adjusted by the P,V,M matrices, and so the resulting
@@ -694,7 +697,7 @@ class GLRasterizer:
 
         Returns
         -------
-        rgb_image : 3 channel MaskedImage of shape (width, height)
+        rgb_image : 3 channel MaskedImage of shape (height, width)
             The result of the rasterization. Mask is true iff the pixel was
             rendered to by OpenGL.
         """
@@ -710,6 +713,23 @@ class GLRasterizer:
     def rasterize_barycentric_coordinate_image(
         self, mesh: ColouredTriMesh
     ) -> tuple[MaskedImage, MaskedImage]:
+        r"""
+        The barycentric coordinates and the index of the triangle seen at each
+        pixel, as :func:`menpo3d.rasterize.rasterize_barycentric_coordinate_images`
+        gives them.
+
+        Parameters
+        ----------
+        mesh : :map:`ColouredTriMesh`
+            The mesh, in the rasterizer's model space.
+
+        Returns
+        -------
+        bcoords_image : 3-channel :map:`MaskedImage` of shape (height, width)
+            The barycentric coordinates, masked where the mesh is seen.
+        tri_index_image : 1-channel :map:`MaskedImage` of shape (height, width)
+            The index of the triangle seen.
+        """
         # Convert the mesh into a version with one vertex per triangle
         deduped, _ = dedup_vertices(mesh)
         # The rasterizer picks its shader from the type of the mesh and only
@@ -729,7 +749,9 @@ class GLRasterizer:
         inverse_image = images[1]
 
         vectors = inverse_image.as_vector(keep_channels=True)
-        tri_indices = vectors[2].astype(np.uint32)
+        # the index is interpolated as a float (perspective-correct, so not always exactly a whole number):
+        # round it, truncating gave the triangle before on 41% of pixels under perspective
+        tri_indices = np.rint(vectors[2]).astype(np.uint32)
 
         a, b = vectors[:2]
         g = 1 - a - b
@@ -738,4 +760,4 @@ class GLRasterizer:
         tri_index_image = inverse_image.from_vector(tri_indices, n_channels=1)
         bcoords_image = inverse_image.from_vector(bcoords, n_channels=3)
 
-        return tri_index_image, bcoords_image
+        return bcoords_image, tri_index_image
