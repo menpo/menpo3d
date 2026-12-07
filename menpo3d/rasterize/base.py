@@ -81,8 +81,9 @@ def rasterize_shape_image_from_barycentric_coordinate_images(
         tri_indices_image.as_vector(),
     )
     # Rebuild the image using the usual from_vector machinery
+    # one channel per coordinate (the mesh's colour or texture channels are not the shape's)
     return tri_indices_image.from_vector(
-        shape_per_pixel.points.T, n_channels=mesh.n_channels
+        shape_per_pixel.points.T, n_channels=mesh.n_dims
     )
 
 
