@@ -77,23 +77,98 @@ def stdout_redirected(to: str = os.devnull) -> Generator[None, None, None]:
         os.close(saved)
 
 
+# scikit-sparse >= 0.5 (CHOLMOD): CholeskyFactor keeps its symbolic analysis to refactorise
+_CholeskyFactor: Any
 try:
-    try:
-        # First try the newer scikit-sparse namespace
-        from sksparse.cholmod import (  # type: ignore[import-not-found]  # optional dependency
-            cholesky_AAt as _cholesky_AAt,
-        )
-    except ImportError:
-        # Fall back to the older scikits.sparse namespace
-        from scikits.sparse.cholmod import (  # type: ignore[import-not-found]  # optional dependency
-            cholesky_AAt as _cholesky_AAt,
-        )
+    from sksparse import cholmod as _cholmod  # type: ignore[import-not-found,import-untyped,unused-ignore]
+
+    _CholeskyFactor = _cholmod.CholeskyFactor
 except ImportError:
-    _cholesky_AAt = None
+    _CholeskyFactor = None
+
+
+class FactorCache:
+    r"""
+    CHOLMOD's analysis of the normal equations, kept across the solves of a
+    sequence of systems with the same sparsity, such as NICP's iterations.
+
+    The analysis (the fill-reducing ordering and the factor's structure) is a
+    third of a factorisation. It is reused while each system's pattern is within
+    the one analysed: a system is laid on that pattern, with explicit zeros
+    where it has no entry (e.g. the data blocks of vertices with no weight), so
+    that CHOLMOD refactorises it with the supernodal method. A system with an
+    entry outside it is analysed again, on the union of the two patterns.
+    """
+
+    def __init__(self) -> None:
+        self._factor: Any = None
+        self._pattern: sp.csc_matrix | None = None  # canonical: sorted, no duplicates
+        self._keys: NDArray[Any] = np.empty(0, dtype=np.int64)
+        self.n_analyses = 0
+
+    @staticmethod
+    def _keys_of(N: sp.csc_matrix) -> NDArray[Any]:
+        # each entry's position in column-major order: sorted for a canonical matrix
+        columns = np.repeat(np.arange(N.shape[1], dtype=np.int64), np.diff(N.indptr))
+        return columns * N.shape[0] + N.indices
+
+    def _positions(self, N: sp.csc_matrix) -> NDArray[Any] | None:
+        # where N's entries are in the analysed pattern, or None if one is outside it
+        if self._pattern is None or self._pattern.shape != N.shape:
+            return None
+        keys = self._keys_of(N)
+        pos = np.minimum(np.searchsorted(self._keys, keys), len(self._keys) - 1)
+        return pos if np.array_equal(self._keys[pos], keys) else None
+
+    def cover(self, X: sp.csc_matrix) -> None:
+        r"""Analyse the pattern of ``X^T X`` (with the diagonal), whatever the values.
+
+        For the structure of every system to come (e.g. with all its weights
+        nonzero), so that a sequence is analysed once.
+        """
+        ones = X.copy()
+        ones.data[:] = 1.0
+        self._analyse((ones.T @ ones).tocsc())
+
+    def _analyse(self, N: sp.csc_matrix) -> None:
+        # analyse N's pattern, with the diagonal and the pattern analysed before (of the same shape)
+        pattern = sp.csc_matrix(
+            (np.ones(N.nnz), N.indices, N.indptr), shape=N.shape
+        ) + sp.identity(N.shape[0], format="csc")
+        if self._pattern is not None and self._pattern.shape == N.shape:
+            pattern = pattern + self._pattern
+        pattern = sp.csc_matrix(pattern)
+        pattern.sum_duplicates()
+        pattern.data[:] = 1.0
+        self._pattern, self._keys = pattern, self._keys_of(pattern)
+        with stdout_redirected():  # METIS prints
+            self._factor = _CholeskyFactor(pattern)
+        self.n_analyses += 1
+
+    def factorise(self, N: sp.spmatrix, damping: float = 0.0) -> Any:
+        r"""The factor of ``N + damping * I``, for ``N`` symmetric positive definite."""
+        N = sp.csc_matrix(N)
+        N.sum_duplicates()  # also sorts the indices
+        pos = self._positions(N)
+        if pos is None:
+            self._analyse(N)
+            pos = self._positions(N)
+            assert pos is not None
+        assert self._pattern is not None
+        data = np.zeros(len(self._keys))
+        data[pos] = N.data
+        on_pattern = sp.csc_matrix(
+            (data, self._pattern.indices, self._pattern.indptr), shape=N.shape
+        )
+        self._factor.factorize(on_pattern, beta=damping)
+        return self._factor
 
 
 def spsolve(
-    sparse_X: sp.csr_matrix, dense_b: sp.csr_matrix, damping: float = 0.0
+    sparse_X: sp.csr_matrix,
+    dense_b: sp.csr_matrix,
+    damping: float = 0.0,
+    cache: FactorCache | None = None,
 ) -> NDArray[Any]:
     r"""
     Solves the least squares problem ``min |X x - b|`` through its normal
@@ -103,26 +178,25 @@ def spsolve(
     default) the equations are solved as they are; ``X^T X`` is not invertible
     when X does not have a full rank (e.g. many vertices have a data weight of
     0), and then a small positive value (``1e-6``) makes it so. (Without it,
-    both solvers then raise: scikit-sparse's ``CholmodNotPositiveDefiniteError``,
+    the solvers then raise: scikit-sparse's ``CholmodNotPositiveDefiniteError``,
     scipy's ``RuntimeError``.)
+
+    With scikit-sparse (>= 0.5), a ``cache`` keeps CHOLMOD's analysis for the
+    next system of the same sparsity (see :class:`FactorCache`).
     """
-    if _cholesky_AAt is not None:
-        # user has cholesky available - provide a fast solve. It factors
-        # A A^T + beta I, and we hand it A = X^T. The call is wrapped in a
-        # context manager that swallows the low-level std-out to stop it from
-        # swamping our stdout (these low-level prints come from METIS, but the
-        # solution behaves as normal)
-        with stdout_redirected():
-            factor = _cholesky_AAt(sparse_X.T, beta=damping)
-        return factor(sparse_X.T.dot(dense_b)).toarray()
+    rhs = np.asarray(sp.csr_matrix(sparse_X.T.dot(dense_b)).toarray(), dtype=np.float64)
+    if _CholeskyFactor is not None:
+        factor = (cache if cache is not None else FactorCache()).factorise(
+            sparse_X.T.dot(sparse_X), damping
+        )
+        return np.asarray(factor.solve(rhs))
 
     # fallback to the (slower) scipy solve
     from scipy.sparse.linalg import splu
 
     warnings.warn(
-        "suitesparse is not installed - NICP will run "
-        "considerably slower. If possible install "
-        "suitesparse."
+        "scikit-sparse (>= 0.5, with suitesparse) is not installed - NICP will "
+        "run considerably slower. If possible install it."
     )
     normal = sparse_X.T.dot(sparse_X).tocsc()
     if damping:
@@ -136,7 +210,6 @@ def spsolve(
         diag_pivot_thresh=0.0,
         options=dict(SymmetricMode=True),
     )
-    rhs = np.asarray(sp.csr_matrix(sparse_X.T.dot(dense_b)).toarray(), dtype=np.float64)
     return factor.solve(rhs)
 
 
@@ -561,6 +634,21 @@ def non_rigid_icp_generator(
         source_lm_index_l = list(source_lm_index)
         row_lm = np.array([source_lm_index_l.index(r) for r in row_lm_to_fix])
 
+    # the systems of every iteration have the same sparsity: CHOLMOD's analysis is kept across them
+    factor_cache = FactorCache()
+    if _CholeskyFactor is not None:
+        # every system's structure: the stiffness's and each vertex's data block (the landmarks' are among them)
+        factor_cache.cover(
+            sp.vstack(
+                [
+                    M_kron_G_s,
+                    sp.coo_matrix(
+                        (np.ones(len(row)), (row, col)), shape=(n, n * h_dims)
+                    ),
+                ],
+                format="csc",
+            )
+        )
     for i, (alpha, beta, gamma) in enumerate(
         zip(stiffness_weights, landmark_weights, data_weights), 1
     ):
@@ -667,7 +755,7 @@ def non_rigid_icp_generator(
 
             A_s = sp.vstack(to_stack_A).tocsr()
             B_s = sp.csr_matrix(np.vstack(to_stack_B))
-            X = spsolve(A_s, B_s, damping=damping)
+            X = spsolve(A_s, B_s, damping=damping, cache=factor_cache)
 
             # deform template
             v_i_prev = v_i
