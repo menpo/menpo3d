@@ -84,6 +84,14 @@ Fixed:
     made the lazy buffers and programs in order to release them, and raised when the context had
     not been created (no OpenGL): run by the garbage collector during an import, that broke
     Python 3.11's import lock, and an unrelated import raised ``KeyError``.
+- The CPU rasteriser (``rasterize_barycentric_coordinates`` and the functions built on it)
+  uses bounded memory (`#114`_). It listed every pixel of every triangle's bounding box
+  before keeping those in the image, so a mesh far larger than the image or far outside it
+  (as a diverging fit makes it) asked for terabytes, and coordinates beyond the integers
+  overflowed (``repeats may not contain negative values``). It now clips the boxes to the
+  image and works through the triangles in chunks against a depth buffer the size of the
+  image (``max_sites_per_chunk``); triangles with a vertex that is not finite are left out.
+  The pixels, triangles and barycentric coordinates are the same as before.
 
 Also fixed (`#97`_): ``mesh.view_landmarks()`` (and ``view_landmarks()`` on a point cloud) raised
 ``ValueError: Invalid RGBA argument: None`` unless a ``marker_colour`` was given. menpo passes
@@ -139,6 +147,7 @@ Github Pull Requests
 ....................
 - `#118`_ The principal point is the image's centre; PnP starts from its initial pose (@patricksnape)
 - `#115`_ The OpenGL rasterizer draws upright, at menpo's pixel centres, with the right triangles (@patricksnape)
+- `#114`_ The CPU rasteriser uses bounded memory (@patricksnape)
 - `#113`_ Type ShapeModel by its shapes, and check the shape model before masking it (@patricksnape)
 - `#112`_ Use menpo's barycentric methods; deprecate menpo3d.barycentric and menpo3d.closest_point (@patricksnape)
 - `#108`_ The CPU rasterizer builds its masks without BooleanImage (@patricksnape)
@@ -164,6 +173,7 @@ Github Pull Requests
 .. _#112: https://github.com/menpo/menpo3d/pull/112
 .. _#118: https://github.com/menpo/menpo3d/pull/118
 .. _#115: https://github.com/menpo/menpo3d/pull/115
+.. _#114: https://github.com/menpo/menpo3d/pull/114
 .. _#113: https://github.com/menpo/menpo3d/pull/113
 
 0.10.0 (2026/11/21)
