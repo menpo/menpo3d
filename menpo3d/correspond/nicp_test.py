@@ -73,7 +73,7 @@ def _rank_deficient_problem() -> tuple[Any, ...]:
 
 @pytest.fixture
 def no_cholmod(monkeypatch) -> None:
-    monkeypatch.setattr(nicp, "_cholesky_AAt", None)
+    monkeypatch.setattr(nicp, "_CholeskyFactor", None)
 
 
 def test_spsolve_with_damping_solves_the_regularised_normal_equations(
@@ -100,29 +100,34 @@ def test_spsolve_without_damping_is_the_plain_normal_equations(no_cholmod) -> No
     )
 
 
-def test_spsolve_gives_the_damping_to_cholmod_as_beta(monkeypatch):
-    calls = {}
+class _FakeCholeskyFactor:
+    # CHOLMOD's CholeskyFactor, densely: factorize(N, beta) then solve, recording the calls
+    analyses: list[Any] = []
 
-    class Factor:
-        def __init__(self, A, beta):
-            self.A, self.beta = A, beta
+    def __init__(self, N) -> None:
+        self.analyses.append(N.copy())
+        self.betas: list[float] = []
 
-        def __call__(self, rhs):
-            # solves (A A^T + beta I) x = rhs, as CHOLMOD does
-            n = self.A.shape[0]
-            normal = (self.A @ self.A.T + self.beta * sp.identity(n)).tocsc()
-            return sp.csr_matrix(
-                np.linalg.solve(normal.toarray(), np.asarray(rhs.todense()))
-            )
+    def factorize(self, N, beta=0.0):
+        self.betas.append(beta)
+        self.normal = N.toarray() + beta * np.eye(N.shape[0])
+        return self
 
-    def fake_cholesky_AAt(A, beta=0):
-        calls["beta"] = beta
-        return Factor(A, beta)
+    def solve(self, rhs):
+        return np.linalg.solve(self.normal, np.asarray(rhs))
 
-    monkeypatch.setattr(nicp, "_cholesky_AAt", fake_cholesky_AAt)
+
+@pytest.fixture
+def fake_cholmod(monkeypatch) -> None:
+    _FakeCholeskyFactor.analyses = []
+    monkeypatch.setattr(nicp, "_CholeskyFactor", _FakeCholeskyFactor)
+
+
+def test_spsolve_gives_the_damping_to_cholmod_as_beta(fake_cholmod) -> None:
     X, b = _rank_deficient_problem()
-    x = nicp.spsolve(X, b, damping=1e-3)
-    assert calls["beta"] == 1e-3
+    cache = nicp.FactorCache()
+    x = nicp.spsolve(X, b, damping=1e-3, cache=cache)
+    assert cache._factor.betas == [1e-3]
     dense_X, dense_b = X.toarray(), b.toarray()
     np.testing.assert_allclose(
         x,
@@ -132,13 +137,55 @@ def test_spsolve_gives_the_damping_to_cholmod_as_beta(monkeypatch):
     )
 
 
+def test_the_factor_cache_keeps_the_analysis_while_the_pattern_is_within_it(
+    fake_cholmod,
+) -> None:
+    # NICP's data blocks vanish for vertices of no weight: the analysis covers the union, and the values are laid
+    # on it with explicit zeros
+    rs = np.random.RandomState(3)
+    full = sp.csr_matrix(rs.randn(12, 4))
+    fewer = sp.csr_matrix(
+        np.where(np.arange(4) == 3, 0.0, rs.randn(12, 4))
+    )  # column 3 empty: fewer entries
+    fewer.eliminate_zeros()
+    cache = nicp.FactorCache()
+    b = sp.csr_matrix(rs.randn(12, 2))
+    nicp.spsolve(full, b, damping=1e-3, cache=cache)
+    x = nicp.spsolve(fewer, b, damping=1e-3, cache=cache)
+    assert cache.n_analyses == 1
+    # what was factorised has the analysed pattern, and the values of the second system
+    on_pattern = cache._factor.normal - 1e-3 * np.eye(4)
+    dense = fewer.toarray()
+    np.testing.assert_allclose(on_pattern, dense.T @ dense, atol=1e-12)
+    np.testing.assert_allclose(
+        x,
+        np.linalg.solve(dense.T @ dense + 1e-3 * np.eye(4), dense.T @ b.toarray()),
+        atol=1e-10,
+    )
+    # a system outside the pattern is analysed again, on the union
+    cache2 = nicp.FactorCache()
+    nicp.spsolve(fewer, b, damping=1e-3, cache=cache2)
+    nicp.spsolve(full, b, damping=1e-3, cache=cache2)
+    assert cache2.n_analyses == 2
+    assert (_FakeCholeskyFactor.analyses[-1].toarray() != 0).all()
+
+
+def test_non_rigid_icp_analyses_once_for_all_its_iterations(fake_cholmod) -> None:
+    source = _grid(5, z=0.05)
+    target = Translation([0.01, 0.0, 0.0]).apply(_grid(5))
+    nicp.non_rigid_icp(source, target, stiffness_weights=[10, 5], damping=1e-6)
+    assert len(_FakeCholeskyFactor.analyses) == 1
+
+
 def test_non_rigid_icp_passes_the_damping_to_every_solve(monkeypatch, no_cholmod):
     seen = []
     real = nicp.spsolve
     monkeypatch.setattr(
         nicp,
         "spsolve",
-        lambda X, b, damping=0.0: seen.append(damping) or real(X, b, damping),
+        lambda X, b, damping=0.0, cache=None: (
+            seen.append(damping) or real(X, b, damping, cache)
+        ),
     )
     source = m3io.import_builtin_asset.bunny_obj()
     target = Translation([0.01, 0.0, 0.0]).apply(source)
@@ -210,7 +257,14 @@ def test_the_edge_mask_is_about_the_boundary_triangles_of_the_target() -> None:
     assert expected_edge.any() and not expected_edge.all()  # a real test
 
     _, info = next(
-        non_rigid_icp(source, target, stiffness_weights=[10], generate_instances=True)
+        # a flat source: the transforms' z column is the translation's, so the system is singular without damping
+        non_rigid_icp(
+            source,
+            target,
+            stiffness_weights=[10],
+            damping=1e-6,
+            generate_instances=True,
+        )
     )
     np.testing.assert_array_equal(info["mask_edges"], ~expected_edge)
     assert info["prop_omitted_edges"] == pytest.approx(expected_edge.mean())
