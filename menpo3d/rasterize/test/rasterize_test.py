@@ -184,3 +184,104 @@ def test_gl_and_cpu_cover_the_same_pixels(gl_rasterizer):
     intersection = (gl_mask & cpu_mask).sum()
     union = (gl_mask | cpu_mask).sum()
     assert intersection / union > 0.95
+
+
+def test_cpu_rasterizer_covers_the_pixels_on_a_triangles_far_edges():
+    # a quad with corners at whole-number pixels: all of its 10 x 10 pixel centres (the box's end was exclusive:
+    # 81 of them)
+    quad = TriMesh(
+        np.array([[0.0, 0, 1], [9, 0, 1], [9, 9, 1], [0, 9, 1]]),
+        np.array([[0, 1, 2], [0, 2, 3]]),
+    )
+    yx, _, _ = cpu.rasterize_barycentric_coordinates(quad, (20, 20))
+    assert len(yx) == 100 and yx.min() == 0 and yx.max() == 9
+
+
+def test_cpu_rasterizer_leaves_no_holes_on_shared_edges():
+    # a grid of triangles whose shared edges pass exactly through pixel centres
+    n = 8
+    grid = TriMesh.init_2d_grid((n, n))
+    points = np.column_stack([grid.points * 3, np.ones(grid.n_points)])
+    yx, _, _ = cpu.rasterize_barycentric_coordinates(
+        TriMesh(points, grid.trilist), (40, 40)
+    )
+    side = 3 * (n - 1) + 1
+    assert len(yx) == side * side
+
+
+def perspective_triangle():
+    # a triangle sloping from depth 1 to 10 in a perspective camera's frame (x right, y down, z forward)
+    from menpo.shape import PointCloud
+
+    from menpo3d.camera import PerspectiveProjection
+
+    projection = PerspectiveProjection(100.0, (100, 100))
+    X = np.array([[-0.4, -0.4, 1.0], [4.0, -0.4, 10.0], [-0.4, 4.0, 10.0]])
+    return X, projection, projection.apply(PointCloud(X)).points
+
+
+def depth_along_rays(X, rc, f=100.0, c=50.0):
+    # where each pixel's ray meets the triangle's plane
+    normal = np.cross(X[1] - X[0], X[2] - X[0])
+    rays = np.column_stack([(rc[:, 1] - c) / f, (rc[:, 0] - c) / f, np.ones(len(rc))])
+    return (X[0] @ normal) / (rays @ normal)
+
+
+def test_perspective_correct_rasterization_gives_the_point_on_the_3d_triangle():
+    X, _, in_image = perspective_triangle()
+    mesh = TriMesh(in_image, np.array([[0, 1, 2]]))
+    yx, bcoords, _ = cpu.rasterize_barycentric_coordinates(
+        mesh, (100, 100), perspective_correct=True
+    )
+    true_depth = depth_along_rays(X, yx.astype(float))
+    np.testing.assert_allclose(bcoords @ X[:, 2], true_depth, rtol=1e-9)
+    np.testing.assert_allclose(bcoords.sum(axis=1), 1)
+    # by default the coordinates are those of the pixel in the projected triangle (affine): far from the depth
+    yx_affine, bcoords_affine, _ = cpu.rasterize_barycentric_coordinates(
+        mesh, (100, 100)
+    )
+    assert np.array_equal(yx_affine, yx)
+    assert np.abs(bcoords_affine @ X[:, 2] - true_depth).max() > 1
+
+
+def test_perspective_correct_rasterization_keeps_the_nearer_surface():
+    # a small triangle at depth 4 over the sloping one: in front of it where it is deeper than 4, behind it where
+    # it is nearer (interpolating the depth itself in the image put the slope's surface wrongly behind)
+    from menpo.shape import PointCloud
+
+    X, projection, in_image = perspective_triangle()
+    Y = np.array([[0.05, 0.05, 4.0], [0.9, 0.05, 4.0], [0.05, 0.9, 4.0]])
+    both = TriMesh(
+        np.vstack([in_image, projection.apply(PointCloud(Y)).points]),
+        np.array([[0, 1, 2], [3, 4, 5]]),
+    )
+    yx, _, tri = cpu.rasterize_barycentric_coordinates(
+        both, (100, 100), perspective_correct=True
+    )
+    small = TriMesh(both.points, np.array([[3, 4, 5]]))
+    under_small = np.isin(
+        yx[:, 0] * 100 + yx[:, 1],
+        (lambda s: s[:, 0] * 100 + s[:, 1])(
+            cpu.rasterize_barycentric_coordinates(small, (100, 100))[0]
+        ),
+    )
+    slope_depth = depth_along_rays(X, yx[under_small].astype(float))
+    expected = np.where(slope_depth < 4.0, 0, 1)
+    assert under_small.sum() > 10 and 0 < expected.sum() < len(expected)
+    assert np.array_equal(tri[under_small], expected)
+
+
+def test_a_shape_image_has_a_channel_per_coordinate():
+    # the mesh's colour channels were used: a mesh of one-channel colours crashed
+    from menpo3d.rasterize import (
+        rasterize_shape_image_from_barycentric_coordinate_images,
+    )
+
+    mesh = ColouredTriMesh(
+        a_triangle().points, a_triangle().trilist, colours=np.ones((3, 1))
+    )
+    bcoords, tri_indices = rasterize_barycentric_coordinate_images(mesh, (50, 50))
+    shape_image = rasterize_shape_image_from_barycentric_coordinate_images(
+        mesh, bcoords, tri_indices
+    )
+    assert shape_image.n_channels == 3
