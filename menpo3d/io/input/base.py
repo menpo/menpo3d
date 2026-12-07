@@ -18,7 +18,8 @@ from menpo.io.input.base import (
     _import_builtin_asset,
     _register_importer,
 )
-from menpo.io.input import same_name, image_paths
+from menpo.io.input import image_paths
+from menpo.io.input.base import merge_all_dicts
 from menpo3d.base import menpo3d_src_dir_path
 from .extensions import mesh_types, mesh_landmark_types, lsfm_types
 
@@ -64,7 +65,30 @@ def same_name_texture(
     return texture_paths[0]
 
 
-same_name_landmark = partial_doc(same_name, paths_callable=landmark_file_paths)
+def same_name_landmark(
+    path: Path, paths_callable: Callable[..., Iterable[Path]] = landmark_file_paths
+) -> dict[str, Any]:
+    r"""
+    Default mesh landmark resolver. Returns all the landmarks (in the files of
+    the mesh landmark types: ``.pts3``, ``.lm3``, ``.lan``, ``.bnd``,
+    ``.ljson``) found to have the same stem as the asset.
+
+    It is menpo's ``same_name`` with menpo3d's landmark importers: menpo's reads
+    the files it finds with the importers of image landmarks, which raised for
+    every mesh landmark type but ``.ljson``.
+    """
+    pattern = path.with_suffix(".*")
+    groups = []
+    for p in paths_callable(pattern):
+        landmarks = import_landmark_file(p)
+        # the .lm3, .lan and .bnd importers give one group, not a dict of them: name it after its type
+        groups.append(
+            landmarks
+            if isinstance(landmarks, dict)
+            else {p.suffix[1:].upper(): landmarks}
+        )
+    return merge_all_dicts(groups)
+
 
 menpo3d_data_dir_path = partial_doc(_data_dir_path, menpo3d_src_dir_path)
 
@@ -136,7 +160,7 @@ def import_meshes(
     pattern: Path | str,
     max_meshes: int | None = None,
     shuffle: bool = False,
-    landmark_resolver: ImageLandmarkResolver | None = same_name,
+    landmark_resolver: ImageLandmarkResolver | None = same_name_landmark,
     textures: bool = True,
     as_generator: Literal[False] = False,
     verbose: bool = False,
@@ -146,7 +170,7 @@ def import_meshes(
     pattern: Path | str,
     max_meshes: int | None = None,
     shuffle: bool = False,
-    landmark_resolver: ImageLandmarkResolver | None = same_name,
+    landmark_resolver: ImageLandmarkResolver | None = same_name_landmark,
     textures: bool = True,
     *,
     as_generator: Literal[True],
@@ -157,7 +181,7 @@ def import_meshes(
     pattern: Path | str,
     max_meshes: int | None = None,
     shuffle: bool = False,
-    landmark_resolver: ImageLandmarkResolver | None = same_name,
+    landmark_resolver: ImageLandmarkResolver | None = same_name_landmark,
     textures: bool = True,
     as_generator: bool = False,
     verbose: bool = False,
@@ -166,7 +190,7 @@ def import_meshes(
     pattern: Path | str,
     max_meshes: int | None = None,
     shuffle: bool = False,
-    landmark_resolver: ImageLandmarkResolver | None = same_name,
+    landmark_resolver: ImageLandmarkResolver | None = same_name_landmark,
     textures: bool = True,
     as_generator: bool = False,
     verbose: bool = False,
@@ -237,7 +261,7 @@ def import_meshes(
 
 def import_landmark_file(
     filepath: Path | str,
-    landmark_resolver: ImageLandmarkResolver | None = same_name,
+    landmark_resolver: ImageLandmarkResolver | None = same_name_landmark,
 ) -> dict[str, PointCloud]:
     r"""Single landmark group importer.
 

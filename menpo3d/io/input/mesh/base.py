@@ -251,8 +251,8 @@ def ply_importer(
 
     scalar_per_vertex = None
     if data.colours is not None:
-        # Convert to [0, 1] floats
-        scalar_per_vertex = data.colours[:, :3] * (1 / 255.0)
+        # the reader gives them in [0, 1]
+        scalar_per_vertex = data.colours[:, :3]
 
     return _construct_shape_type(points, trilist, tcoords, texture, scalar_per_vertex)
 

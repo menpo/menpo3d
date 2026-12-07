@@ -38,7 +38,7 @@ class PlyData:
     ) -> None:
         self.points = points  # (n, 3) float32
         self.tcoords = tcoords  # (n, 2) float32 or None
-        self.colours = colours  # (n, 3 or 4) uint8 or None
+        self.colours = colours  # (n, 3 or 4) float64 in [0, 1] or None
         self.counts = counts
         self.connectivity = connectivity
 
@@ -356,7 +356,9 @@ def _duplicate_for_face_texture(
         start += count
         tex_start += n_tex
     out_points = np.array(positions, dtype=np.float32).reshape(-1, 3)
-    out_colours = None if colour_rows is None else np.array(colour_rows, dtype=np.uint8)
+    out_colours = (
+        None if colour_rows is None else np.array(colour_rows, dtype=np.float64)
+    )
     return out_points, out_colours, np.array(tex, dtype=np.float32), connectivity
 
 
@@ -399,7 +401,13 @@ def read_ply(path: Path) -> PlyData:
             channels = [vertex[n] for n in names]
             if "alpha" in vertex:
                 channels.append(vertex["alpha"])
-            colours = np.stack(channels, axis=1).astype(np.uint8)
+            # colours in [0, 1]: integer channels over their maximum (255 for uchar), float channels as they are
+            # (casting them to uint8 first, as before, left float colours nearly black)
+            stacked = np.stack(channels, axis=1)
+            if np.issubdtype(stacked.dtype, np.integer):
+                colours = stacked / float(np.iinfo(stacked.dtype).max)
+            else:
+                colours = stacked.astype(np.float64)
             break
 
     counts = np.empty(0, dtype=np.int64)
