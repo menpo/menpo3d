@@ -16,7 +16,7 @@ from contextlib import contextmanager
 import numpy as np
 import scipy.sparse as sp
 from menpo.shape import TriMesh, PointCloud
-from menpo.transform import Translation, UniformScale, AlignmentSimilarity
+from menpo.transform import Similarity, Translation, UniformScale, AlignmentSimilarity
 from menpo3d.morphablemodel.shapemodel import ShapeModel
 from menpo3d.base import MeshT
 from menpo.shape.mesh.closest_point import ClosestPointLocator
@@ -136,7 +136,11 @@ def node_arc_incidence_matrix(source: TriMesh) -> tuple[sp.coo_matrix, NDArray[A
     row = np.hstack((np.arange(m), np.arange(m)))
     col = unique_edge_pairs.T.ravel()
     data = np.hstack((-1 * np.ones(m), np.ones(m)))
-    return sp.coo_matrix((data, (row, col))), unique_edge_pairs
+    # a column for every vertex, whether or not it is in an edge (trailing unreferenced vertices made it too
+    # narrow, and the blocks built from it would not stack)
+    return sp.coo_matrix(
+        (data, (row, col)), shape=(m, source.n_points)
+    ), unique_edge_pairs
 
 
 def validate_weights(
@@ -187,6 +191,7 @@ def non_rigid_icp(
     data_weights: Sequence[float | NDArray[Any] | None] | None = ...,
     landmark_weights: Sequence[float | None] | None = ...,
     damping: float = ...,
+    exclude_boundary: bool = ...,
     generate_instances: Literal[False] = ...,
     verbose: bool = ...,
 ) -> MeshT: ...
@@ -200,6 +205,7 @@ def non_rigid_icp(
     data_weights: Sequence[float | NDArray[Any] | None] | None = ...,
     landmark_weights: Sequence[float | None] | None = ...,
     damping: float = ...,
+    exclude_boundary: bool = ...,
     *,
     generate_instances: Literal[True],
     verbose: bool = ...,
@@ -213,6 +219,7 @@ def non_rigid_icp(
     data_weights: Sequence[float | NDArray[Any] | None] | None = None,
     landmark_weights: Sequence[float | None] | None = None,
     damping: float = 0.0,
+    exclude_boundary: bool = False,
     generate_instances: bool = False,
     verbose: bool = False,
 ) -> MeshT | Iterator[tuple[MeshT, dict[str, Any]]]:
@@ -226,7 +233,13 @@ def non_rigid_icp(
     singular: the fast solver (scikit-sparse) then raises
     ``CholmodNotPositiveDefiniteError`` and the scipy one gives wrong answers
     or warns. A small value, e.g. ``1e-6``, makes them solvable at the cost of
-    pulling the transforms towards zero by that much.
+    pulling the transforms towards the identity (the undeformed source) by that
+    much.
+
+    ``exclude_boundary`` (default ``False``) leaves out of each solve the
+    vertices whose nearest point is on a triangle at the target's boundary: set
+    it when the target covers only part of the source (a partial scan), so the
+    rest of the source is not dragged onto the target's edge.
     """
     # call the generator version of NICP, always returning a generator
     generator = non_rigid_icp_generator(
@@ -239,6 +252,7 @@ def non_rigid_icp(
         landmark_weights=landmark_weights,
         data_weights=data_weights,
         damping=damping,
+        exclude_boundary=exclude_boundary,
     )
     # the handler decides whether the user get's details and each iteration
     # returned, or just the final result.
@@ -256,6 +270,7 @@ def active_non_rigid_icp(
     landmark_weights: Sequence[float | None] | None = ...,
     model_mean_landmarks: LabelledPointUndirectedGraph | PointCloud | None = ...,
     damping: float = ...,
+    exclude_boundary: bool = ...,
     generate_instances: Literal[False] = ...,
     verbose: bool = ...,
 ) -> MeshT: ...
@@ -270,6 +285,7 @@ def active_non_rigid_icp(
     landmark_weights: Sequence[float | None] | None = ...,
     model_mean_landmarks: LabelledPointUndirectedGraph | PointCloud | None = ...,
     damping: float = ...,
+    exclude_boundary: bool = ...,
     *,
     generate_instances: Literal[True],
     verbose: bool = ...,
@@ -284,6 +300,7 @@ def active_non_rigid_icp(
     landmark_weights: Sequence[float | None] | None = None,
     model_mean_landmarks: LabelledPointUndirectedGraph | PointCloud | None = None,
     damping: float = 0.0,
+    exclude_boundary: bool = False,
     generate_instances: bool = False,
     verbose: bool = False,
 ) -> MeshT | Iterator[tuple[MeshT, dict[str, Any]]]:
@@ -297,7 +314,13 @@ def active_non_rigid_icp(
     singular: the fast solver (scikit-sparse) then raises
     ``CholmodNotPositiveDefiniteError`` and the scipy one gives wrong answers
     or warns. A small value, e.g. ``1e-6``, makes them solvable at the cost of
-    pulling the transforms towards zero by that much.
+    pulling the transforms towards the identity (the undeformed source) by that
+    much.
+
+    ``exclude_boundary`` (default ``False``) leaves out of each solve the
+    vertices whose nearest point is on a triangle at the target's boundary: set
+    it when the target covers only part of the source (a partial scan), so the
+    rest of the source is not dragged onto the target's edge.
     """
     model_mean = model.mean()
 
@@ -348,6 +371,7 @@ def active_non_rigid_icp(
         landmark_group=landmark_group,
         v_i_update_func=project_onto_model,
         damping=damping,
+        exclude_boundary=exclude_boundary,
         verbose=verbose,
     )
     # the handler decides whether the user get's details and each iteration
@@ -396,6 +420,7 @@ def non_rigid_icp_generator(
     landmark_weights: Sequence[float | None] | None = None,
     v_i_update_func: Callable[[MeshT], MeshT] | None = None,
     damping: float = 0.0,
+    exclude_boundary: bool = False,
     verbose: bool = False,
 ) -> Iterator[tuple[MeshT, dict[str, Any]]]:
     r"""
@@ -408,11 +433,18 @@ def non_rigid_icp_generator(
     singular: the fast solver (scikit-sparse) then raises
     ``CholmodNotPositiveDefiniteError`` and the scipy one gives wrong answers
     or warns. A small value, e.g. ``1e-6``, makes them solvable at the cost of
-    pulling the transforms towards zero by that much.
+    pulling the transforms towards the identity (the undeformed source) by that
+    much.
+
+    ``exclude_boundary`` (default ``False``) leaves out of each solve the
+    vertices whose nearest point is on a triangle at the target's boundary: set
+    it when the target covers only part of the source (a partial scan), so the
+    rest of the source is not dragged onto the target's edge.
     """
 
     # If landmarks are provided, we should always start with a simple
     # AlignmentSimilarity between the landmarks to initialize optimally.
+    lm_align = Similarity.init_identity(source.n_dims)
     if landmark_group is not None:
         if verbose:
             print(
@@ -430,15 +462,20 @@ def non_rigid_icp_generator(
     # rescale the source down to a sensible size (so it fits inside box of
     # diagonal 1) and is centred on the origin. We'll undo this after the fit
     # so the user can use whatever scale they prefer.
+    # the normalisation's scale: distances in the NICP frame times it are in the target's units
+    scale = float(np.sqrt(np.sum(source.range() ** 2)))
     tr = Translation(-1 * source.centre())
-    sc = UniformScale(1.0 / np.sqrt(np.sum(source.range() ** 2)), 3)
+    sc = UniformScale(1.0 / scale, 3)
     prepare = tr.compose_before(sc)
 
     source = prepare.apply(source)
     target = prepare.apply(target)
 
-    # store how to undo the similarity transform
+    # store how to undo the similarity transform (to the target's frame, where the result is), and how to take
+    # the deformed source back to the frame it was given in (where v_i_update_func works: an active NICP's model)
     restore = prepare.pseudoinverse()
+    to_source_frame = restore.compose_before(lm_align.pseudoinverse())
+    from_source_frame = lm_align.compose_before(prepare)
 
     n_dims = source.n_dims
     # Homogeneous dimension (1 extra for translation effects)
@@ -464,8 +501,12 @@ def non_rigid_icp_generator(
     # save out the target normals. We need them for the weight matrix.
     target_tri_normals = target.tri_normals()
 
-    # init transformation
-    X_prev = np.tile(np.zeros((n_dims, h_dims)), n).T
+    # The transforms are absolute: each vertex's affine transform maps the source's own vertex (D, built once),
+    # starting from the identity, and the stiffness penalises how much neighbouring transforms differ. (Rebuilding
+    # D from the current deformation made the stiffness penalise only each step's change: at convergence it had no
+    # effect, and acted as a step size.)
+    X_identity = np.tile(np.vstack([np.eye(n_dims), np.zeros((1, n_dims))]), (n, 1))
+    X_prev = X_identity
     v_i = points
 
     if stiffness_weights is not None:
@@ -534,20 +575,19 @@ def non_rigid_icp_generator(
     col = np.hstack((x[:, :n_dims].ravel(), x[:, n_dims]))
     o = np.ones(n)
 
+    D_s = sp.coo_matrix(
+        (np.hstack((points.ravel(), o)), (row, col)), shape=(n, n * h_dims)
+    ).tocsr()
+
     if landmark_group is not None:
         source_lm_index = source.distance_to(source.landmarks[landmark_group]).argmin(
             axis=0
         )
         target_lms = target.landmarks[landmark_group]
         U_L = target_lms.points
-        n_landmarks = target_lms.n_points
-        lm_mask = np.isin(row, source_lm_index)
-        col_lm = col[lm_mask]
-        # pull out the rows for the lms - but the values are
-        # all wrong! need to map them back to the order of the landmarks
-        row_lm_to_fix = row[lm_mask]
-        source_lm_index_l = list(source_lm_index)
-        row_lm = np.array([source_lm_index_l.index(r) for r in row_lm_to_fix])
+        # a row of D per landmark: two landmarks on the same vertex both count (looking the rows up by vertex
+        # dropped one of them)
+        D_L = D_s[source_lm_index]
 
     for i, (alpha, beta, gamma) in enumerate(
         zip(stiffness_weights, landmark_weights, data_weights), 1
@@ -614,16 +654,9 @@ def non_rigid_icp_generator(
             # w_i_i = np.ones(v_i_tm.n_points, dtype=bool)
             # w_i_i[problematic] = False
 
-            # Form the overall w_i from the normals, edge case
-            # for now disable the edge constraint (it was noisy anyway)
-            w_i = w_i_n
-
-            # w_i = np.logical_and(w_i_n, w_i_e).astype(np.float64)
-
-            # we could add self intersection at a later date too...
-            # w_i = np.logical_and(np.logical_and(w_i_n,
-            #                                     w_i_e,
-            #                                     w_i_i).astype(np.float64)
+            # Form the overall w_i from the normals and, if asked, the target's boundary
+            # (self-intersection could be added at a later date too)
+            w_i = np.logical_and(w_i_n, w_i_e) if exclude_boundary else w_i_n
 
             prop_w_i = (n - w_i.sum() * 1.0) / n
             prop_w_i_n = (n - w_i_n.sum() * 1.0) / n
@@ -635,9 +668,6 @@ def non_rigid_icp_generator(
             # Build the sparse diagonal weight matrix
             W_s = sp.diags(w_i.astype(np.float64)[None, :], [0])
 
-            data = np.hstack((v_i.ravel(), o))
-            D_s = sp.coo_matrix((data, (row, col)))
-
             to_stack_A = [alpha_M_kron_G_s, W_s.dot(D_s)]
             to_stack_B: list[NDArray[Any]] = [
                 np.zeros((alpha_M_kron_G_s.shape[0], n_dims)),
@@ -647,15 +677,15 @@ def non_rigid_icp_generator(
             if landmark_group is not None:
                 # landmark weights are given, or defaulted, whenever there is a landmark group
                 assert beta is not None
-                D_L = sp.coo_matrix(
-                    (data[lm_mask], (row_lm, col_lm)), shape=(n_landmarks, D_s.shape[1])
-                )
                 to_stack_A.append(beta * D_L)
                 to_stack_B.append(beta * U_L)
 
             A_s = sp.vstack(to_stack_A).tocsr()
-            B_s = sp.csr_matrix(np.vstack(to_stack_B))
-            X = spsolve(A_s, B_s, damping=damping)
+            B = np.vstack(to_stack_B)
+            # solve for the change from the identity, so the damping pulls the transforms towards it (towards the
+            # undeformed source), not towards zero
+            B_s = sp.csr_matrix(B - A_s.dot(X_identity))
+            X = X_identity + spsolve(A_s, B_s, damping=damping)
 
             # deform template
             v_i_prev = v_i
@@ -667,21 +697,24 @@ def non_rigid_icp_generator(
                 # deformation. This is typically used by Active NICP.
 
                 # take the v_i points matrix and convert back to a TriMesh in
-                # the original space
-                def_template = restore.apply(source.from_vector(v_i.ravel()))
+                # the frame the source was given in (an active NICP's model's: the target's, before, was the
+                # model's only when the target was already in it)
+                def_template = to_source_frame.apply(source.from_vector(v_i.ravel()))
 
                 # perform the update
                 updated_def_template = v_i_update_func(def_template)
 
                 # convert back to points in the NICP space
-                v_i = prepare.apply(updated_def_template.points)
+                v_i = from_source_frame.apply(updated_def_template.points)
 
             err = np.linalg.norm(X_prev - X, ord="fro")
             stop_criterion = err / np.sqrt(np.size(X_prev))
 
             if landmark_group is not None:
                 src_lms = v_i[source_lm_index]
-                lm_err = np.sqrt((src_lms - U_L) ** 2).sum(axis=1).mean()
+                # the mean distance, in the target's units (it was a sum of per-coordinate absolute values, in the
+                # normalised frame)
+                lm_err = np.linalg.norm(src_lms - U_L, axis=1).mean() * scale
 
             if verbose:
                 v_str = (
