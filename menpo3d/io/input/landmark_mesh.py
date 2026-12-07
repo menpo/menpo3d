@@ -3,11 +3,9 @@ from __future__ import annotations
 from typing import Any, TYPE_CHECKING
 
 from collections import OrderedDict
-from functools import partial
 import numpy as np
 from scipy.sparse import csr_matrix
 
-from menpo.io.input.landmark import pts_importer
 from menpo.shape import PointCloud, LabelledPointUndirectedGraph
 
 if TYPE_CHECKING:
@@ -15,8 +13,25 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-pts_mesh_importer = partial(pts_importer, image_origin=False)
-pts_mesh_importer.__doc__ = pts_importer.__doc__
+def pts_mesh_importer(
+    filepath: Path, asset: Any = None, **kwargs: Any
+) -> dict[str, PointCloud]:
+    r"""
+    Importer for the 3D PTS file format: the points between ``{`` and ``}``,
+    one per line, as ``x y z``.
+
+    The coordinates are kept as written: menpo's PTS importer, for 2D image
+    landmarks, kept only the first two coordinates and subtracted 1 from them
+    (PTS image landmarks are 1-based pixel indices; 3D coordinates are not).
+
+    Landmark set label: PTS
+    """
+    with filepath.open("r") as f:
+        lines = [line.strip() for line in f]
+    start = next(i for i, line in enumerate(lines) if line.startswith("{")) + 1
+    end = next(i for i in range(start, len(lines)) if lines[i].startswith("}"))
+    rows = [[float(v) for v in line.split()] for line in lines[start:end] if line]
+    return {"PTS": PointCloud(np.array(rows, dtype=np.float64), copy=False)}
 
 
 def lm3_importer(

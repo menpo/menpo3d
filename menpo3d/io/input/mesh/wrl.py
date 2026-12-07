@@ -194,6 +194,45 @@ def _split_faces(
     return counts, flat
 
 
+def _colours_per_vertex(
+    colours: NDArray[Any],
+    n_points: int,
+    counts: NDArray[Any],
+    connectivity: NDArray[Any],
+    color_index: Any,
+    color_per_vertex: Any,
+) -> NDArray[Any] | None:
+    r"""The colours of an ``IndexedFaceSet`` as one per point, or ``None`` if they are not per vertex.
+
+    ``colorPerVertex FALSE`` gives a colour per face, which a mesh of per-vertex
+    colours cannot hold: they are left out, with a warning (they were taken as
+    the vertices' colours). A ``colorIndex`` gives each face corner's colour, as
+    ``coordIndex`` gives its point: the colour is put on that point (it was
+    ignored, the colours taken in the points' order).
+    """
+    if color_per_vertex is False:
+        warnings.warn(
+            "The WRL's colours are per face (colorPerVertex FALSE): they are not imported"
+        )
+        return None
+    if color_index is not None and len(color_index):
+        index_counts, index_flat = _split_faces(color_index)
+        if not np.array_equal(index_counts, counts):
+            warnings.warn(
+                "The WRL's colorIndex does not match its faces: its colours are not imported"
+            )
+            return None
+        per_point = np.zeros((n_points, colours.shape[1]))
+        per_point[connectivity] = colours[index_flat]
+        return per_point
+    if len(colours) != n_points:
+        warnings.warn(
+            "The WRL has a different number of colours and points: its colours are not imported"
+        )
+        return None
+    return colours
+
+
 class WrlData:
     def __init__(
         self,
@@ -279,6 +318,14 @@ def read_wrl(path: Path | str) -> WrlData:
         rgb = np.asarray(color.fields["color"], dtype=np.float64).reshape(-1, 3)
         rgba = np.floor(np.c_[rgb, np.ones(len(rgb))] * 255 + 0.5)  # vtkLookupTable
         colours = rgba / 255.0
+        colours = _colours_per_vertex(
+            colours,
+            len(coord),
+            counts,
+            connectivity,
+            ifs.fields.get("colorIndex"),
+            ifs.fields.get("colorPerVertex", True),
+        )
 
     # --- vtkVRMLImporter: do the texture coordinates and normals line up with the points?
     def cells_match(cells: tuple[NDArray[Any], NDArray[Any]], name: str) -> bool:
@@ -365,5 +412,6 @@ def read_wrl(path: Path | str) -> WrlData:
         counts[keep],
         np.arange(len(points), dtype=np.int64),
         new_tcoords,
-        None,
+        # each point is a face corner of a vertex: it takes the vertex's colour
+        None if colours is None else colours[new_connectivity],
     )
