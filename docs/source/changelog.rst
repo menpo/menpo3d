@@ -84,6 +84,16 @@ Fixed:
     made the lazy buffers and programs in order to release them, and raised when the context had
     not been created (no OpenGL): run by the garbage collector during an import, that broke
     Python 3.11's import lock, and an unrelated import raised ``KeyError``.
+- ``per_vertex_occlusion`` (and ``extract_per_vertex_colour_with_occlusion``) works and agrees with
+  ``per_vertex_occlusion_accurate`` (`#117`_): it always crashed (a float image height); it compared
+  a squared distance with a threshold in units of length, so what was visible depended on the
+  mesh's scale; it looked from +z where the accurate version looks from -z, and culled back faces,
+  so it depended on the triangles' winding; and at the mesh's edges its interpolated surface mixed
+  the background in. It now looks from -z (the smaller z nearer, as the CPU rasterizer and meshes in
+  an image), whatever the winding, compares a distance (``err_proportion`` now defaults to
+  ``1e-2``), and takes the surface at the nearest pixel the mesh covers: it agrees with the accurate
+  version on every vertex of stacked grids and 99% of the bunny's. ``GLRasterizer`` takes
+  ``cull_backfaces`` (default ``True``, as before).
 
 Also fixed (`#97`_): ``mesh.view_landmarks()`` (and ``view_landmarks()`` on a point cloud) raised
 ``ValueError: Invalid RGBA argument: None`` unless a ``marker_colour`` was given. menpo passes
@@ -138,6 +148,7 @@ the API docs. Composing menpo's homogeneous transforms needs no casts (menpo/men
 Github Pull Requests
 ....................
 - `#118`_ The principal point is the image's centre; PnP starts from its initial pose (@patricksnape)
+- `#117`_ Rendered per-vertex occlusion works and agrees with the accurate one (@patricksnape)
 - `#115`_ The OpenGL rasterizer draws upright, at menpo's pixel centres, with the right triangles (@patricksnape)
 - `#113`_ Type ShapeModel by its shapes, and check the shape model before masking it (@patricksnape)
 - `#112`_ Use menpo's barycentric methods; deprecate menpo3d.barycentric and menpo3d.closest_point (@patricksnape)
@@ -163,6 +174,7 @@ Github Pull Requests
 .. _#111: https://github.com/menpo/menpo3d/pull/111
 .. _#112: https://github.com/menpo/menpo3d/pull/112
 .. _#118: https://github.com/menpo/menpo3d/pull/118
+.. _#117: https://github.com/menpo/menpo3d/pull/117
 .. _#115: https://github.com/menpo/menpo3d/pull/115
 .. _#113: https://github.com/menpo/menpo3d/pull/113
 
