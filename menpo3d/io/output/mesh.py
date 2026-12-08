@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import warnings
 from typing import Any, TYPE_CHECKING
 
 import numpy as np
 
 from menpo.io.output.base import _enforce_only_paths_supported
-from menpo.shape.mesh import TexturedTriMesh
+from menpo.shape.mesh import ColouredTriMesh, TexturedTriMesh
 
 if TYPE_CHECKING:
     from menpo.shape.mesh.base import TriMesh
@@ -28,10 +29,15 @@ def obj_exporter(mesh: TriMesh, file_handle: BinaryIO, **kwargs: Any) -> None:
         The full path where the obj will be saved out.
     mesh : :map:`TriMesh`
         Any subclass of :map:`TriMesh`. If :map:`TexturedTriMesh` texture
-        coordinates will be saved out. Note that :map:`ColouredTriMesh`
-        will only have shape data saved out, as .OBJ doesn't robustly support
-        per-vertex colour information.
+        coordinates will be saved out. A :map:`ColouredTriMesh`'s colours are
+        not (OBJ has no standard per-vertex colour): a warning says so, and PLY
+        keeps them.
     """
+    if isinstance(mesh, ColouredTriMesh):
+        warnings.warn(
+            "OBJ has no standard per-vertex colour: the mesh's colours are not "
+            "exported (PLY keeps them)"
+        )
     for v in mesh.points:
         file_handle.write("v {} {} {}\n".format(*v).encode("utf-8"))
     file_handle.write(b"\n")
@@ -65,9 +71,10 @@ def ply_exporter(
         The full path where the obj will be saved out.
     mesh : :map:`TriMesh`
         Any subclass of :map:`TriMesh`. If :map:`TexturedTriMesh` texture
-        coordinates will be saved out. Note that :map:`ColouredTriMesh`
-        will only have shape data saved out, as .PLY doesn't robustly support
-        per-vertex colour information.
+        coordinates will be saved out. A :map:`ColouredTriMesh`'s colours (in
+        [0, 1]) are saved out as 8-bit ``red``, ``green``, ``blue`` (and
+        ``alpha`` for four channels; one channel is grey, written as all
+        three).
     binary: `bool`, optional
         Specify whether to format output in binary or ascii, defaults to False
     """
@@ -80,6 +87,15 @@ def ply_exporter(
         columns.append(mesh.tcoords.points.astype(np.float32))
         names += ["u", "v"]
     vertices = np.hstack(columns)
+    colours: NDArray[np.uint8] | None = None
+    if isinstance(mesh, ColouredTriMesh):
+        c = np.asarray(mesh.colours, dtype=np.float64)
+        c = np.repeat(c, 3, axis=1) if c.shape[1] == 1 else c
+        if c.shape[1] not in (3, 4):
+            raise ValueError(
+                f"PLY colours are grey, RGB or RGBA: the mesh has {c.shape[1]} channels"
+            )
+        colours = np.rint(np.clip(c, 0, 1) * 255).astype(np.uint8)
     trilist = np.asarray(mesh.trilist, dtype=np.int32)
 
     header = ["ply"]
@@ -87,6 +103,11 @@ def ply_exporter(
     header.append("comment menpo3d generated PLY File")
     header.append("element vertex {}".format(len(vertices)))
     header += ["property float {}".format(name) for name in names]
+    if colours is not None:
+        header += [
+            "property uchar {}".format(name)
+            for name in ("red", "green", "blue", "alpha")[: colours.shape[1]]
+        ]
     header.append("element face {}".format(len(trilist)))
     header.append("property list uchar int vertex_indices")
     header.append("end_header")
@@ -94,11 +115,33 @@ def ply_exporter(
     with open(str(file_path), "wb") as f:
         f.write(("\n".join(header) + "\n").encode("ascii"))
         if binary:
-            f.write(vertices.astype("<f4").tobytes())
+            if colours is None:
+                f.write(vertices.astype("<f4").tobytes())
+            else:
+                rows = np.empty(
+                    len(vertices),
+                    dtype=[
+                        ("v", "<f4", (vertices.shape[1],)),
+                        ("c", "u1", (colours.shape[1],)),
+                    ],
+                )
+                rows["v"], rows["c"] = vertices, colours
+                f.write(rows.tobytes())
             faces = np.empty(len(trilist), dtype=[("n", "u1"), ("i", "<i4", (3,))])
             faces["n"] = 3
             faces["i"] = trilist
             f.write(faces.tobytes())
         else:
-            np.savetxt(f, vertices, fmt="%.9g")
+            if colours is None:
+                np.savetxt(f, vertices, fmt="%.9g")
+            else:
+                for v, c in zip(vertices.tolist(), colours.tolist()):
+                    f.write(
+                        (
+                            " ".join(f"{x:.9g}" for x in v)
+                            + " "
+                            + " ".join(str(int(x)) for x in c)
+                            + "\n"
+                        ).encode("ascii")
+                    )
             np.savetxt(f, np.hstack([np.full((len(trilist), 1), 3), trilist]), fmt="%d")

@@ -5,6 +5,9 @@ import os
 import tempfile
 from unittest.mock import MagicMock, PropertyMock, patch
 
+import numpy as np
+import pytest
+from menpo.shape import ColouredTriMesh
 from numpy.testing import assert_allclose
 
 import menpo3d.io as mio
@@ -78,3 +81,41 @@ def test_export_landmark_ljson():
         mio.export_landmark_file(test_lg, f)
         exported = mio.import_landmark_file(f)
     assert_allclose(exported["LJSON"].points, test_lg["LJSON"].points)
+
+
+def _coloured(n_channels: int) -> ColouredTriMesh:
+    rs = np.random.RandomState(n_channels)
+    points = rs.rand(6, 3)
+    trilist = np.array([[0, 1, 2], [2, 3, 4], [3, 4, 5]])
+    return ColouredTriMesh(points, trilist, colours=rs.rand(6, n_channels))
+
+
+@pytest.mark.parametrize("binary", [False, True])
+@pytest.mark.parametrize("n_channels", [3, 4])
+def test_ply_keeps_a_meshs_colours(tmp_path, binary, n_channels) -> None:
+    mesh = _coloured(n_channels)
+    path = tmp_path / "coloured.ply"
+    mio.export_mesh(mesh, path, binary=binary)
+    back = mio.import_mesh(path)
+    assert isinstance(back, ColouredTriMesh)
+    assert_allclose(back.points, mesh.points, atol=1e-6)
+    np.testing.assert_array_equal(back.trilist, mesh.trilist)
+    # 8-bit channels: to within half a step (the importer keeps red, green and blue)
+    assert_allclose(back.colours, mesh.colours[:, :3], atol=0.5 / 255 + 1e-9)
+    header = path.read_bytes().split(b"end_header")[0]
+    assert (b"property uchar alpha" in header) == (n_channels == 4)
+
+
+def test_ply_writes_grey_colours_as_rgb(tmp_path) -> None:
+    mesh = _coloured(1)
+    path = tmp_path / "grey.ply"
+    mio.export_mesh(mesh, path)
+    back = mio.import_mesh(path)
+    assert_allclose(
+        back.colours[:, :3], np.repeat(mesh.colours, 3, axis=1), atol=0.5 / 255 + 1e-9
+    )
+
+
+def test_obj_says_it_leaves_the_colours_out(tmp_path) -> None:
+    with pytest.warns(UserWarning, match="colours are not exported"):
+        mio.export_mesh(_coloured(3), tmp_path / "coloured.obj")
