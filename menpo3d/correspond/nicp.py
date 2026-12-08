@@ -277,8 +277,7 @@ def spsolve(
 
 def _superlu(N: sp.csc_matrix, damping: float) -> Any:
     # scipy's fallback. The normal equations are symmetric positive definite: factorise them as such, with a
-    # symmetric fill-reducing ordering and no pivoting. spsolve's general LU (COLAMD ordering, partial pivoting) was
-    # 4.5x slower on a 53k-vertex template (39 s a solve against 8.5 s), for the same solution to 1e-10.
+    # symmetric fill-reducing ordering and no pivoting (several times faster than a general LU)
     from scipy.sparse.linalg import splu
 
     if damping:
