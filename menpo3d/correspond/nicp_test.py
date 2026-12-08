@@ -10,6 +10,8 @@ import numpy as np
 import pytest
 
 import menpo3d.io as m3io
+from menpo.shape import PointCloud, TriMesh as _TriMesh
+from menpo.transform import AlignmentAffine, Rotation, UniformScale
 from menpo.transform import Translation
 from menpo3d.correspond import non_rigid_icp
 
@@ -414,8 +416,6 @@ def _no_cg_init(self: Any, cg_max_iters: int = 15, cg_rtol: float = 1e-6) -> Non
 
 
 # ---- NICP's options and its landmarks
-from menpo.shape import PointCloud, TriMesh as _TriMesh
-from menpo.transform import AlignmentAffine, Rotation, UniformScale
 
 
 def bumpy_sheet(n: int = 12, bump: float = 0.0) -> _TriMesh:
