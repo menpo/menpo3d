@@ -154,7 +154,6 @@ def test_import_meshes_wrong_path_raises_value_error():
 
 
 # ---- landmarks next to a mesh, PTS3, PLY float colours, WRL colours
-from menpo.shape import ColouredTriMesh as _ColouredTriMesh
 
 _LM3 = "# comment\n2 landmarks:\nNose tip\n1.0 2.0 3.0\nChin middle\n4.0 5.0 6.0\n"
 _PTS3 = "version: 1\nn_points: 2\n{\n10.0 20.0 30.0\n40.0 50.0 60.0\n}\n"
@@ -229,7 +228,7 @@ def test_wrl_colours_follow_the_colour_index(tmp_path) -> None:
 
     (tmp_path / "c.wrl").write_text(_WRL_COLOURS % "colorIndex [ 2 1 0 -1 ]")
     mesh = m3io.import_mesh(tmp_path / "c.wrl")
-    assert isinstance(mesh, _ColouredTriMesh)
+    assert isinstance(mesh, ColouredTriMesh)
     np.testing.assert_allclose(mesh.colours[:, :3], [[0, 0, 1], [0, 1, 0], [1, 0, 0]])
 
 
@@ -243,4 +242,4 @@ def test_wrl_per_face_colours_are_not_taken_as_per_vertex(tmp_path) -> None:
     )
     with pytest.warns(UserWarning, match="per face"):
         mesh = m3io.import_mesh(tmp_path / "f.wrl")
-    assert not isinstance(mesh, _ColouredTriMesh)
+    assert not isinstance(mesh, ColouredTriMesh)

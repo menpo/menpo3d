@@ -6,12 +6,16 @@ if TYPE_CHECKING:
     from menpo.shape.mesh.base import TriMesh
     from pathlib import Path
 
+import os
+import sys
+
 import numpy as np
 import pytest
+import scipy.sparse as sp
 
 import menpo3d.io as m3io
 from menpo.transform import Translation
-from menpo3d.correspond import non_rigid_icp
+from menpo3d.correspond import nicp, non_rigid_icp
 
 
 def test_non_rigid_icp_moves_a_mesh_onto_a_translated_copy() -> None:
@@ -25,11 +29,6 @@ def test_non_rigid_icp_moves_a_mesh_onto_a_translated_copy() -> None:
 
 
 # ---- stdout_redirected: no closing of sys.stdout (it hung in a notebook)
-import os
-import sys
-
-import scipy.sparse as sp
-from menpo3d.correspond import nicp
 
 
 def test_stdout_redirected_swallows_low_level_writes_and_never_closes_sys_stdout(

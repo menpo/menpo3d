@@ -58,7 +58,7 @@ line-length = 88
 extend-exclude = ["docs", "menpo3d/_version.py"]
 
 [tool.ruff.lint]
-select = ["E9", "F"]
+select = ["E9", "E402", "F"]  # E402: module-level imports at the top of the file (in a function is fine)
 ignore = ["F401", "F403", "F405", "F841"]
 
 [tool.mypy]
