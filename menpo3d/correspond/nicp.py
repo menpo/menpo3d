@@ -136,7 +136,7 @@ def spsolve(
         diag_pivot_thresh=0.0,
         options=dict(SymmetricMode=True),
     )
-    rhs = sp.csr_matrix(sparse_X.T.dot(dense_b)).toarray()
+    rhs = np.asarray(sp.csr_matrix(sparse_X.T.dot(dense_b)).toarray(), dtype=np.float64)
     return factor.solve(rhs)
 
 
