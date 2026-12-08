@@ -445,3 +445,22 @@ def test_a_shape_image_has_a_channel_per_coordinate():
         mesh, bcoords, tri_indices
     )
     assert shape_image.n_channels == 3
+
+
+def test_gl_culls_back_faces_unless_asked_not_to(gl_rasterizer):
+    from menpo.transform import Homogeneous
+
+    from menpo3d.rasterize.transform import opengl_clip_matrix
+
+    K = np.array([[100.0, 0, 40, 0], [0, 100, 30, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
+    clip = opengl_clip_matrix(Homogeneous(K), 80, 60, 1.0, 20.0).h_matrix
+    away = an_opencv_square(K, (30, 40), 5.0, 3.0, facing_camera=False)
+    assert (
+        not GLRasterizer(width=80, height=60, projection_matrix=clip)
+        .rasterize_mesh(away)
+        .mask.pixels.any()
+    )
+    drawn = GLRasterizer(
+        width=80, height=60, projection_matrix=clip, cull_backfaces=False
+    ).rasterize_mesh(away)
+    assert drawn.mask.pixels.sum() >= 36

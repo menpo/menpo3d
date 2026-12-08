@@ -142,3 +142,63 @@ def test_occlusion_accurate_on_two_stacked_triangles() -> None:
     # looking along +z from below: the big triangle at z=0 is hit first for the small
     # triangle's vertices, so those are hidden; the big triangle's vertices are visible
     assert visible.tolist() == [True, True, True, False, False, False]
+
+
+@pytest.fixture(scope="module")
+def gl():
+    pytest.importorskip("moderngl")
+    from menpo3d.rasterize import GLRasterizer
+
+    try:
+        GLRasterizer(width=8, height=8)
+    except Exception as error:  # no OpenGL on this machine
+        pytest.skip(f"no OpenGL context: {error}")
+
+
+def test_rendered_occlusion_agrees_with_the_exact_one(gl) -> None:
+    # it always crashed (a float image height); it looked from +z, the exact one from -z
+    from menpo3d.extractimage import per_vertex_occlusion
+
+    for layers in (2, 3):
+        mesh = _grid(12, np.random.RandomState(layers + 1), layers=layers)
+        assert np.array_equal(
+            per_vertex_occlusion(mesh, render_width=1500),
+            per_vertex_occlusion_accurate(mesh),
+        )
+    bunny = m3io.import_builtin_asset.bunny_obj()
+    agree = per_vertex_occlusion(
+        bunny, render_width=1500
+    ) == per_vertex_occlusion_accurate(bunny)
+    assert agree.mean() > 0.98
+
+
+def test_rendered_occlusion_does_not_depend_on_the_scale_or_the_winding(gl) -> None:
+    # the squared distance was compared with a threshold in units of length; back faces were culled
+    from menpo3d.extractimage import per_vertex_occlusion
+
+    mesh = m3io.import_builtin_asset.bunny_obj()
+    visible = per_vertex_occlusion(mesh, render_width=1500)
+    for scale in (0.01, 100.0):
+        scaled = TriMesh(mesh.points * scale, mesh.trilist)
+        assert (
+            np.mean(per_vertex_occlusion(scaled, render_width=1500) == visible) > 0.998
+        )
+    reversed_winding = TriMesh(mesh.points, mesh.trilist[:, ::-1])
+    assert np.array_equal(
+        per_vertex_occlusion(reversed_winding, render_width=1500), visible
+    )
+
+
+def test_colours_with_occlusion(gl) -> None:
+    from menpo.image import Image
+
+    from menpo3d.extractimage import extract_per_vertex_colour_with_occlusion
+
+    mesh = _grid(8, np.random.RandomState(0), layers=2)
+    in_image = TriMesh(
+        mesh.points * np.array([3.0, 3.0, 1.0]) + np.array([2.0, 2.0, 0]), mesh.trilist
+    )
+    colours, visible = extract_per_vertex_colour_with_occlusion(
+        in_image, Image(np.random.rand(3, 40, 40)), render_width=800
+    )
+    assert colours.shape == (mesh.n_points, 3) and visible.shape == (mesh.n_points,)

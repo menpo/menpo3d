@@ -379,6 +379,7 @@ class GLRasterizer:
         view_matrix: t.Optional[np.ndarray] = None,
         projection_matrix: t.Optional[np.ndarray] = None,
         opengl_context: t.Optional[moderngl.Context] = None,
+        cull_backfaces: bool = True,
     ) -> None:
         # Make a single OpenGL context that will be managed by the lifetime of
         # this class. We will dynamically create two default "pass through"
@@ -386,6 +387,8 @@ class GLRasterizer:
         self.opengl_ctx = opengl_context or create_context()
         self.width = width
         self.height = height
+        #: whether triangles facing away from the camera (wound clockwise in the image) are left out
+        self.cull_backfaces = cull_backfaces
 
         self._model_matrix = model_matrix if model_matrix is not None else np.eye(4)
         self._view_matrix = view_matrix if view_matrix is not None else np.eye(4)
@@ -592,7 +595,11 @@ class GLRasterizer:
         # Rendering
         self._fbo.use()
         self.opengl_ctx.clear(1.0, 1.0, 1.0, 0.0)
-        self.opengl_ctx.enable(moderngl.DEPTH_TEST | moderngl.CULL_FACE)
+        self.opengl_ctx.enable(moderngl.DEPTH_TEST)
+        if self.cull_backfaces:
+            self.opengl_ctx.enable(moderngl.CULL_FACE)
+        else:
+            self.opengl_ctx.disable(moderngl.CULL_FACE)
         if isinstance(program, TexturePassthroughProgram):
             assert program.texture is not None  # built by create_vao
             program.texture.use()
