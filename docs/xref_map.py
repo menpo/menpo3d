@@ -38,6 +38,7 @@ xref_map = {
     'PCAModel': ('class', 'menpo.model.pca.PCAModel'),
     'PCAVectorModel': ('class', 'menpo.model.pca.PCAVectorModel'),
     'ParametricIterativeResult': ('class', 'menpo3d.result.ParametricIterativeResult'),
+    'PerspectiveCamera': ('class', 'menpo3d.camera.PerspectiveCamera'),
     'PiecewiseAffine': ('class', 'menpo.transform.PiecewiseAffine'),
     'PointCloud': ('class', 'menpo.shape.PointCloud'),
     'PointDirectedGraph': ('class', 'menpo.shape.PointDirectedGraph'),
