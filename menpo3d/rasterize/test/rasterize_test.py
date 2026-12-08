@@ -213,3 +213,46 @@ def test_gl_textures_do_not_wrap_around(gl_rasterizer):
     image = GLRasterizer(width=64, height=64).rasterize_mesh(quad)
     left = image.pixels[:, 32, 0]
     assert left[0] > 0.95 and left[2] < 0.05, left
+
+
+def test_a_gl_rasterizer_whose_context_failed_is_deleted_quietly(monkeypatch) -> None:
+    # __del__ runs for an object whose __init__ raised: it must not make (and fail to make) the lazy buffers, which
+    # the garbage collector would run in the middle of whatever it interrupted (an import, on Windows CI)
+    import gc
+    import sys
+
+    from menpo3d.rasterize import opengl
+
+    def no_context():
+        raise RuntimeError("no OpenGL here")
+
+    monkeypatch.setattr(opengl, "create_context", no_context)
+    raised = []
+    monkeypatch.setattr(
+        sys, "unraisablehook", lambda unraisable: raised.append(unraisable)
+    )
+    with pytest.raises(RuntimeError, match="no OpenGL"):
+        opengl.GLRasterizer()
+    gc.collect()
+    assert raised == []
+
+
+def test_a_gl_rasterizer_releases_only_the_buffers_it_made() -> None:
+    from menpo3d.rasterize import opengl
+
+    class Buffer:
+        released = 0
+
+        def release(self) -> None:
+            Buffer.released += 1
+
+    class Context:
+        def renderbuffer(self, *args, **kwargs):
+            raise AssertionError("__del__ made a buffer")
+
+        depth_renderbuffer = framebuffer = renderbuffer
+
+    r = opengl.GLRasterizer(opengl_context=Context())  # type: ignore[arg-type]
+    r.__dict__["_rgba_renderbuffer"] = Buffer()  # as if one had been made
+    r.__del__()
+    assert Buffer.released == 1

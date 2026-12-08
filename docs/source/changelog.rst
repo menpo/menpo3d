@@ -80,6 +80,10 @@ Fixed:
     not drawn.
   - Textures are clamped at their edges; repeating blended the borders with the opposite edge.
   - The docstrings give the images' shapes as (height, width).
+  - A rasterizer or shader program that is deleted releases only the OpenGL objects it made. It
+    made the lazy buffers and programs in order to release them, and raised when the context had
+    not been created (no OpenGL): run by the garbage collector during an import, that broke
+    Python 3.11's import lock, and an unrelated import raised ``KeyError``.
 
 Also fixed (`#97`_): ``mesh.view_landmarks()`` (and ``view_landmarks()`` on a point cloud) raised
 ``ValueError: Invalid RGBA argument: None`` unless a ``marker_colour`` was given. menpo passes

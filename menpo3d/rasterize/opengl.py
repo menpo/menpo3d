@@ -131,10 +131,17 @@ class BasePassthroughProgram:
 
     def __del__(self) -> None:
         # Make sure to always release the VBOs when the object is destroyed
-        if self.packed_vbo is not None:
-            self.packed_vbo.release()
-        if self.index_buffer_vbo is not None:
-            self.index_buffer_vbo.release()
+        # (getattr: __del__ also runs for an object whose __init__ failed)
+        for name in ("packed_vbo", "index_buffer_vbo"):
+            vbo = getattr(self, name, None)
+            if vbo is not None:
+                vbo.release()
+
+    def _release_program(self) -> None:
+        # the program is a cached property: release it only if it was made (reading it would make it)
+        program = self.__dict__.get("program")
+        if program is not None:
+            program.release()
 
     def _get_packed_vbo(self, buffer_bytes: bytes) -> None:
         # Handle creating the "packed" vbo which contains the data required
@@ -206,11 +213,11 @@ class TexturePassthroughProgram(BasePassthroughProgram):
 
     def __del__(self) -> None:
         super().__del__()
-        if self.texture is not None:
-            self.texture.release()
+        texture = getattr(self, "texture", None)
+        if texture is not None:
+            texture.release()
         # Release program last
-        if self.program is not None:
-            self.program.release()
+        self._release_program()
 
     def _build_texture(self, pixels: NDArray[Any]) -> None:
         assert pixels.shape[-1] == 3, "Only RGB textures supported"
@@ -306,8 +313,7 @@ class PerVertexPassthroughProgram(BasePassthroughProgram):
     def __del__(self) -> None:
         super().__del__()
         # Release program last
-        if self.program is not None:
-            self.program.release()
+        self._release_program()
 
     def create_vao(
         self, mesh: ColouredTriMesh, per_vertex_f3v: NDArray[Any]
@@ -418,11 +424,19 @@ class GLRasterizer:
         )
 
     def __del__(self) -> None:
-        # Ensure we avoid memory leaks by manually releasing all moderngl
-        # objects
-        self._rgba_renderbuffer.release()
-        self._f3v_renderbuffer.release()
-        self._depth_renderbuffer.release()
+        # Release the moderngl objects that were made (the cached properties are
+        # in __dict__ once made): asking for one here would make it, and without
+        # a context (its creation failed, and __del__ still runs) would raise,
+        # in the middle of whatever the garbage collector interrupted
+        for name in (
+            "_fbo",
+            "_rgba_renderbuffer",
+            "_f3v_renderbuffer",
+            "_depth_renderbuffer",
+        ):
+            made = self.__dict__.get(name)
+            if made is not None:
+                made.release()
 
     @property
     def size(self) -> tuple[int, int]:
