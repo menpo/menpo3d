@@ -377,20 +377,23 @@ def perspective_triangle():
     return X, projection, projection.apply(PointCloud(X)).points
 
 
-def depth_along_rays(X, rc, f=100.0, c=50.0):
-    # where each pixel's ray meets the triangle's plane
+def depth_along_rays(X, rc, projection):
+    # where each pixel's ray meets the triangle's plane (through the projection's principal point)
     normal = np.cross(X[1] - X[0], X[2] - X[0])
-    rays = np.column_stack([(rc[:, 1] - c) / f, (rc[:, 0] - c) / f, np.ones(len(rc))])
+    f, (c_y, c_x) = projection.focal_length, projection.principal_point
+    rays = np.column_stack(
+        [(rc[:, 1] - c_x) / f, (rc[:, 0] - c_y) / f, np.ones(len(rc))]
+    )
     return (X[0] @ normal) / (rays @ normal)
 
 
 def test_perspective_correct_rasterization_gives_the_point_on_the_3d_triangle():
-    X, _, in_image = perspective_triangle()
+    X, projection, in_image = perspective_triangle()
     mesh = TriMesh(in_image, np.array([[0, 1, 2]]))
     yx, bcoords, _ = cpu.rasterize_barycentric_coordinates(
         mesh, (100, 100), perspective_correct=True
     )
-    true_depth = depth_along_rays(X, yx.astype(float))
+    true_depth = depth_along_rays(X, yx.astype(float), projection)
     np.testing.assert_allclose(bcoords @ X[:, 2], true_depth, rtol=1e-9)
     np.testing.assert_allclose(bcoords.sum(axis=1), 1)
     # by default the coordinates are those of the pixel in the projected triangle (affine): far from the depth
@@ -422,7 +425,7 @@ def test_perspective_correct_rasterization_keeps_the_nearer_surface():
             cpu.rasterize_barycentric_coordinates(small, (100, 100))[0]
         ),
     )
-    slope_depth = depth_along_rays(X, yx[under_small].astype(float))
+    slope_depth = depth_along_rays(X, yx[under_small].astype(float), projection)
     expected = np.where(slope_depth < 4.0, 0, 1)
     assert under_small.sum() > 10 and 0 < expected.sum() < len(expected)
     assert np.array_equal(tri[under_small], expected)
