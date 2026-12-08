@@ -804,7 +804,21 @@ def non_rigid_icp_generator(
             # Extract the corresponding normals from the target
             u_i_n = target_tri_normals[tri_indices]
             # If the dot of the normals is lt 0.9 don't contrib to deformation
-            w_i_n = (u_i_n * v_i_n).sum(axis=1) > 0.9
+            agreement = (u_i_n * v_i_n).sum(axis=1)
+            w_i_n = agreement > 0.9
+            if (
+                i == 1
+                and j == 1
+                and not w_i_n.any()
+                and np.mean(agreement < -0.9) > 0.5
+            ):
+                # every vertex would have no weight: the normals point the other way, so the triangles wind the
+                # other way from the target's
+                raise ValueError(
+                    "The source's normals point away from the target's (its triangles wind the other way): no "
+                    "vertex can be matched. Reverse one mesh's triangles, e.g. "
+                    "TriMesh(mesh.points, mesh.trilist[:, ::-1])."
+                )
 
             # 3. Self-intersection
             # This adds approximately 12% to the running cost and doesn't seem
