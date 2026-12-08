@@ -1,7 +1,3 @@
-from __future__ import annotations
-
-from typing import Any, TYPE_CHECKING
-
 r"""A VTK-free Wavefront OBJ reader that reproduces ``vtkOBJReader``'s topology exactly.
 
 OBJ lets every face corner pick its own position, texture coordinate and normal
@@ -11,6 +7,10 @@ otherwise gives every face corner its own point (in face order). Existing datase
 built against those point lists, so this reader does the same. Merging duplicate vertices
 is a separate step that belongs after import (``menpo3d.mesh.merge_duplicate_points``).
 """
+
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
 
 import numpy as np
 

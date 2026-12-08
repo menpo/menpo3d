@@ -21,6 +21,15 @@ from menpo3d.morphablemodel.shapemodel import ShapeModel
 from menpo3d.base import MeshT
 from menpo.shape.mesh.closest_point import ClosestPointLocator
 
+# scikit-sparse >= 0.5 (CHOLMOD): CholeskyFactor keeps its symbolic analysis to refactorise
+_CholeskyFactor: Any
+try:
+    from sksparse import cholmod as _cholmod  # type: ignore[import-not-found,import-untyped,unused-ignore]
+
+    _CholeskyFactor = _cholmod.CholeskyFactor
+except ImportError:
+    _CholeskyFactor = None
+
 
 def _flush_all_stdout() -> None:
     # what was written is in the buffers of Python's streams and of the C
@@ -75,16 +84,6 @@ def stdout_redirected(to: str = os.devnull) -> Generator[None, None, None]:
     finally:
         os.dup2(saved, fd)  # restore
         os.close(saved)
-
-
-# scikit-sparse >= 0.5 (CHOLMOD): CholeskyFactor keeps its symbolic analysis to refactorise
-_CholeskyFactor: Any
-try:
-    from sksparse import cholmod as _cholmod  # type: ignore[import-not-found,import-untyped,unused-ignore]
-
-    _CholeskyFactor = _cholmod.CholeskyFactor
-except ImportError:
-    _CholeskyFactor = None
 
 
 class FactorCache:

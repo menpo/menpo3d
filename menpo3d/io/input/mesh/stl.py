@@ -1,13 +1,13 @@
-from __future__ import annotations
-
-from typing import Any, TYPE_CHECKING
-
 r"""A VTK-free STL reader that reproduces ``vtkSTLReader``.
 
 STL stores three vertices per triangle. ``vtkSTLReader`` merges identical vertices
 (exact float32 equality) in order of first appearance and drops triangles that
 collapse as a result, which is what existing datasets are built against.
 """
+
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
 
 import numpy as np
 

@@ -1,7 +1,3 @@
-from __future__ import annotations
-
-from typing import Any, TYPE_CHECKING
-
 r"""Split polygons into triangles the way VTK's ``vtkTriangleFilter`` does.
 
 menpo3d's importers used to hand non-triangular meshes to VTK, so existing datasets
@@ -11,6 +7,10 @@ five or more sides, and degenerate quads, use an ear-clipping port of
 ``vtkPolygon::EarCutTriangulation`` that follows the same rules but is not guaranteed to
 break every tie the same way, so a warning is always raised when anything is retriangulated.
 """
+
+from __future__ import annotations
+
+from typing import Any, TYPE_CHECKING
 
 import math
 import sys
