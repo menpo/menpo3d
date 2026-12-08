@@ -299,8 +299,7 @@ def node_arc_incidence_matrix(source: TriMesh) -> tuple[sp.coo_matrix, NDArray[A
     row = np.hstack((np.arange(m), np.arange(m)))
     col = unique_edge_pairs.T.ravel()
     data = np.hstack((-1 * np.ones(m), np.ones(m)))
-    # a column for every vertex, whether or not it is in an edge (trailing unreferenced vertices made it too
-    # narrow, and the blocks built from it would not stack)
+    # a column for every vertex, whether or not it is in an edge
     return sp.coo_matrix(
         (data, (row, col)), shape=(m, source.n_points)
     ), unique_edge_pairs
@@ -850,16 +849,15 @@ def non_rigid_icp_generator(
             if landmark_group is not None:
                 # landmark weights are given, or defaulted, whenever there is a landmark group
                 assert beta is not None
-                # a row of D per landmark: two landmarks on the same vertex both count (looking the rows up by
-                # vertex dropped one of them)
+                # a row of D per landmark (two landmarks on the same vertex each have one)
                 D_L = D_s[source_lm_index]
                 to_stack_A.append(beta * D_L)
                 to_stack_B.append(beta * U_L)
 
             A_s = sp.vstack(to_stack_A).tocsr()
             B = np.vstack(to_stack_B)
-            # solve for the change from the identity, so the damping pulls the transforms towards it (towards the
-            # undeformed source), not towards zero
+            # solve for the change from the identity, so the damping pulls the transforms towards it (leaving the
+            # deformation as it is)
             B_s = sp.csr_matrix(B - A_s.dot(X_identity))
             X = X_identity + spsolve(A_s, B_s, damping=damping, cache=factor_cache)
 
@@ -873,8 +871,7 @@ def non_rigid_icp_generator(
                 # deformation. This is typically used by Active NICP.
 
                 # take the v_i points matrix and convert back to a TriMesh in
-                # the frame the source was given in (an active NICP's model's: the target's, before, was the
-                # model's only when the target was already in it)
+                # the frame the source was given in (an active NICP's model's)
                 def_template = to_source_frame.apply(source.from_vector(v_i.ravel()))
 
                 # perform the update
@@ -888,8 +885,7 @@ def non_rigid_icp_generator(
 
             if landmark_group is not None:
                 src_lms = v_i[source_lm_index]
-                # the mean distance, in the target's units (it was a sum of per-coordinate absolute values, in the
-                # normalised frame)
+                # the mean distance, in the target's units
                 lm_err = np.linalg.norm(src_lms - U_L, axis=1).mean() * scale
 
             if verbose:

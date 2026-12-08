@@ -454,8 +454,7 @@ def with_landmarks(mesh, vertices, points=None):
 
 
 def test_two_landmarks_on_one_vertex_both_count(monkeypatch, no_cholmod) -> None:
-    # each landmark has its row of the system, with the vertex's coordinates (the second of two on one vertex had
-    # an empty row)
+    # each landmark has its row of the system, with the vertex's coordinates, also two on one vertex
     source = with_landmarks(bumpy_sheet(6), [7, 7, 20, 30])
     target = with_landmarks(bumpy_sheet(6), [7, 8, 20, 30])
     systems = []
@@ -518,14 +517,14 @@ def test_excluding_the_boundary_leaves_what_the_target_does_not_cover(
 
 
 def test_damping_holds_the_source_undeformed(no_cholmod) -> None:
-    # towards the identity (it pulled the transforms towards zero, collapsing the source)
+    # a large damping holds the transforms at the identity: the source is left as it is
     source, target = bumpy_sheet(8), bumpy_sheet(8, bump=0.2)
     result = non_rigid_icp(source, target, stiffness_weights=[1.0], damping=1e6)
     np.testing.assert_allclose(result.points, source.points, atol=1e-3)
 
 
 def test_active_non_rigid_icp_works_whatever_the_targets_frame(no_cholmod) -> None:
-    # the iterate was projected onto the model in the target's frame: right only for a target already in the model's
+    # the iterate is projected onto the model in the model's frame, so a target in any frame is fitted
     from menpo.model import PCAModel
 
     from menpo3d.correspond.nicp import active_non_rigid_icp
