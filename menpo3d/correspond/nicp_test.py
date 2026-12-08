@@ -411,3 +411,142 @@ _real_init = nicp.FactorCache.__init__
 
 def _no_cg_init(self: Any, cg_max_iters: int = 15, cg_rtol: float = 1e-6) -> None:
     _real_init(self, cg_max_iters=0, cg_rtol=cg_rtol)
+
+
+# ---- NICP's options and its landmarks
+from menpo.shape import PointCloud, TriMesh as _TriMesh
+from menpo.transform import AlignmentAffine, Rotation, UniformScale
+
+
+def bumpy_sheet(n: int = 12, bump: float = 0.0) -> _TriMesh:
+    grid = _TriMesh.init_2d_grid((n, n))
+    xy = grid.points / (n - 1)
+    z = 0.05 * np.sin(xy[:, 0] * 3) + bump * np.exp(-((xy - 0.5) ** 2).sum(axis=1) * 20)
+    return _TriMesh(np.column_stack([xy, z]), trilist=grid.trilist)
+
+
+def non_affine(source, result) -> float:
+    aligned = AlignmentAffine(
+        PointCloud(source.points), PointCloud(result.points)
+    ).apply(PointCloud(source.points))
+    return float(np.linalg.norm(aligned.points - result.points, axis=1).mean())
+
+
+def test_a_vertex_in_no_triangle_does_not_break_the_system(no_cholmod) -> None:
+    source = bumpy_sheet(6)
+    lonely = _TriMesh(
+        np.vstack([source.points, [[0.5, 0.5, 1.0]]]), trilist=source.trilist
+    )
+    # nothing constrains its transform: damping (towards the identity) keeps it where it is
+    result = non_rigid_icp(
+        lonely, bumpy_sheet(6, bump=0.1), stiffness_weights=[10, 1], damping=1e-6
+    )
+    assert result.n_points == lonely.n_points
+    np.testing.assert_allclose(result.points[-1], lonely.points[-1], atol=1e-3)
+
+
+def with_landmarks(mesh, vertices, points=None):
+    mesh = mesh.copy()
+    mesh.landmarks["L"] = PointCloud(
+        mesh.points[vertices] if points is None else points
+    )
+    return mesh
+
+
+def test_two_landmarks_on_one_vertex_both_count(monkeypatch, no_cholmod) -> None:
+    # each landmark has its row of the system, with the vertex's coordinates (the second of two on one vertex had
+    # an empty row)
+    source = with_landmarks(bumpy_sheet(6), [7, 7, 20, 30])
+    target = with_landmarks(bumpy_sheet(6), [7, 8, 20, 30])
+    systems = []
+    real = nicp.spsolve
+    monkeypatch.setattr(
+        nicp,
+        "spsolve",
+        lambda A, b, damping=0.0, cache=None: (
+            systems.append(A) or real(A, b, damping, cache)
+        ),
+    )
+    non_rigid_icp(
+        source, target, landmark_group="L", stiffness_weights=[10], landmark_weights=[1]
+    )
+    landmark_rows = systems[0][-4:].toarray()
+    assert (np.count_nonzero(landmark_rows, axis=1) == 4).all()
+    np.testing.assert_allclose(landmark_rows[0], landmark_rows[1])
+
+
+def test_the_landmark_error_is_the_mean_distance_in_the_targets_units(
+    no_cholmod,
+) -> None:
+    source = with_landmarks(bumpy_sheet(8), [3, 20, 40, 60])
+    target = UniformScale(7.0, 3).apply(
+        with_landmarks(bumpy_sheet(8, bump=0.1), [3, 20, 40, 60])
+    )
+    for result, info in non_rigid_icp(
+        source,
+        target,
+        landmark_group="L",
+        stiffness_weights=[10, 1],
+        landmark_weights=[1, 0],
+        generate_instances=True,
+    ):
+        expected = np.linalg.norm(
+            result.landmarks["L"].points - target.landmarks["L"].points, axis=1
+        ).mean()
+        assert info["lm_err"] == pytest.approx(expected, rel=1e-9)
+
+
+def test_excluding_the_boundary_leaves_what_the_target_does_not_cover(
+    no_cholmod,
+) -> None:
+    # the target covers half of the source: with the boundary excluded the other half is not dragged onto the
+    # target's edge
+    source = bumpy_sheet(14)
+    half = source.points[:, 0] <= 0.5
+    keep = half[source.trilist].all(axis=1)
+    target = _TriMesh(source.points, trilist=source.trilist[keep]).from_mask(half)
+    uncovered = source.points[:, 0] > 0.75
+    moved = {}
+    for exclude in (False, True):
+        result = non_rigid_icp(
+            source, target, stiffness_weights=[10, 2], exclude_boundary=exclude
+        )
+        moved[exclude] = np.linalg.norm(
+            result.points[uncovered] - source.points[uncovered], axis=1
+        ).mean()
+    assert moved[True] < 0.25 * moved[False]
+
+
+def test_damping_holds_the_source_undeformed(no_cholmod) -> None:
+    # towards the identity (it pulled the transforms towards zero, collapsing the source)
+    source, target = bumpy_sheet(8), bumpy_sheet(8, bump=0.2)
+    result = non_rigid_icp(source, target, stiffness_weights=[1.0], damping=1e6)
+    np.testing.assert_allclose(result.points, source.points, atol=1e-3)
+
+
+def test_active_non_rigid_icp_works_whatever_the_targets_frame(no_cholmod) -> None:
+    # the iterate was projected onto the model in the target's frame: right only for a target already in the model's
+    from menpo.model import PCAModel
+
+    from menpo3d.correspond.nicp import active_non_rigid_icp
+
+    rng = np.random.RandomState(0)
+    meshes = [bumpy_sheet(10, bump=b) for b in rng.uniform(-0.2, 0.2, 8)]
+    model = PCAModel(meshes)
+    # landmarks give NICP its first, similarity alignment (without one no NICP fits a target this far off)
+    vertices = [0, 9, 45, 54, 90, 99]
+    truth = with_landmarks(bumpy_sheet(10, bump=0.12), vertices)
+    turn = Rotation.init_from_3d_ccw_angle_around_y(30).compose_before(
+        UniformScale(10.0, 3)
+    )
+    target = turn.apply(truth)
+    result = active_non_rigid_icp(
+        model,
+        target,
+        landmark_group="L",
+        model_mean_landmarks=PointCloud(model.mean().points[vertices]),
+        stiffness_weights=[10, 2, 0.5],
+        landmark_weights=[1, 0.5, 0],
+    )
+    extent = np.linalg.norm(target.range())
+    assert np.linalg.norm(result.points - target.points, axis=1).mean() < 0.01 * extent
