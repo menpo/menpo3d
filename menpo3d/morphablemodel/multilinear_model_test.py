@@ -45,3 +45,15 @@ def test_an_instance_of_a_trimmed_model_uses_its_numbers_of_components() -> None
     model = MultilinearModel(a_model(0), a_model(1)).trim_components([2, 3])
     instance = model.instance(np.zeros(5))
     assert isinstance(instance, PointCloud) and instance.n_points == 10
+
+
+def test_project_recovers_the_weights_of_every_model() -> None:
+    # instance() adds every model's mean and weighted components: project() recovers all the weights, whatever the
+    # models' means (the second model's is not zero) and although their components are not orthogonal to each other
+    model = MultilinearModel(a_model(0), a_model(1))
+    weights = np.random.RandomState(2).randn(model.n_components)
+    np.testing.assert_allclose(
+        model.project(model.instance(weights)), weights, atol=1e-10
+    )
+    # the mean is all zeros
+    np.testing.assert_allclose(model.project(model.mean()), 0, atol=1e-10)

@@ -104,10 +104,32 @@ class MultilinearModel(Generic[S]):
     def eigenvalues(self) -> NDArray[Any]:
         return np.concatenate([mdl.eigenvalues for mdl in self.models], 0)
 
-    def project(self, v: S) -> NDArray[Any]:
-        # Warning: Hacky way to project. Only projects onto the first
-        # models components and sets the rest to zero.
+    def project(self, instance: S) -> NDArray[Any]:
+        r"""
+        The weights of all the models whose :meth:`instance` is nearest
+        ``instance``.
 
-        n_components = [mdl.n_components for mdl in self.models]
-        e = np.zeros(sum(n_components[1:]))
-        return np.hstack([self.models[0].project(v), e])
+        A least-squares fit of the sum of the models' means and weighted
+        components to it: all the models' weights at once, so they need not be
+        orthogonal to one another.
+
+        Parameters
+        ----------
+        instance : ``S``
+            The instance to project.
+
+        Returns
+        -------
+        weights : ``(n_components,)`` `ndarray`
+            The weights of each model's components in turn, not normalised (as
+            :meth:`instance` takes them with ``normalized_weights=False``).
+        """
+        residual = instance.as_vector() - np.sum(
+            [mdl.mean_vector for mdl in self.models], 0
+        )
+        components = self.components
+        # the normal equations are n_components square: least squares on them, for models whose components overlap
+        weights = np.linalg.lstsq(
+            components @ components.T, components @ residual, rcond=None
+        )[0]
+        return np.asarray(weights)
