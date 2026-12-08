@@ -98,13 +98,92 @@ class FactorCache:
     where it has no entry (e.g. the data blocks of vertices with no weight), so
     that CHOLMOD refactorises it with the supernodal method. A system with an
     entry outside it is analysed again, on the union of the two patterns.
+
+    Between factorisations, :meth:`solve` solves a system by conjugate gradients
+    preconditioned with the last factor, from the last solution: within one of
+    NICP's stiffness stages consecutive systems differ only in the data weights
+    and the nearest points, and it converges in a few iterations (a solve each
+    with the factor, instead of a factorisation). If it has not converged in
+    ``cg_max_iters`` the system is factorised. :meth:`new_stage` forgets the
+    factor, for a system that differs more (a new stiffness).
+
+    Parameters
+    ----------
+    cg_max_iters : `int`, optional
+        The most conjugate gradient iterations before factorising instead
+        (``0``: always factorise).
+    cg_rtol : `float`, optional
+        Conjugate gradients stops when each column's residual is below this
+        times its right-hand side.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, cg_max_iters: int = 15, cg_rtol: float = 1e-6) -> None:
         self._factor: Any = None
         self._pattern: sp.csc_matrix | None = None  # canonical: sorted, no duplicates
         self._keys: NDArray[Any] = np.empty(0, dtype=np.int64)
         self.n_analyses = 0
+        self.cg_max_iters = cg_max_iters
+        self.cg_rtol = cg_rtol
+        # the factor of the last factorised system and the last solution, for conjugate gradients
+        self._preconditioner: Any = None
+        self._last_solution: NDArray[Any] | None = None
+        self.n_factorisations = 0
+        self.n_cg_solves = 0
+
+    def new_stage(self) -> None:
+        r"""Factorise the next system (it differs too much for the last factor)."""
+        self._preconditioner = None
+        self._last_solution = None
+
+    def _conjugate_gradients(
+        self, N: sp.csc_matrix, rhs: NDArray[Any], damping: float
+    ) -> NDArray[Any] | None:
+        # every column at once, each with its own step sizes; None if it does not converge
+        assert self._last_solution is not None
+        precondition = self._preconditioner.solve
+
+        def apply(V: NDArray[Any]) -> NDArray[Any]:
+            return np.asarray(N @ V) + damping * V
+
+        X = self._last_solution.copy()
+        R = rhs - apply(X)
+        Z = np.asarray(precondition(R))
+        P = Z.copy()
+        rz = (R * Z).sum(axis=0)
+        tolerance = self.cg_rtol * np.linalg.norm(rhs, axis=0)
+        for _ in range(self.cg_max_iters):
+            AP = apply(P)
+            alpha = rz / (P * AP).sum(axis=0)
+            X += alpha * P
+            R -= alpha * AP
+            if np.all(np.linalg.norm(R, axis=0) <= tolerance):
+                return X
+            Z = np.asarray(precondition(R))
+            rz_new = (R * Z).sum(axis=0)
+            P = Z + (rz_new / rz) * P
+            rz = rz_new
+        return None
+
+    def solve(
+        self, N: sp.spmatrix, rhs: NDArray[Any], damping: float = 0.0
+    ) -> NDArray[Any]:
+        r"""The solution of ``(N + damping * I) x = rhs``, for ``N`` symmetric positive definite."""
+        N = sp.csc_matrix(N)
+        if self._preconditioner is not None and self.cg_max_iters > 0:
+            x = self._conjugate_gradients(N, rhs, damping)
+            if x is not None:
+                self.n_cg_solves += 1
+                self._last_solution = x
+                return x
+        if _CholeskyFactor is not None:
+            factor = self.factorise(N, damping)
+            # a later factorisation refactorises this factor in place: conjugate gradients uses it until then
+        else:
+            factor = _superlu(N, damping)
+        self.n_factorisations += 1
+        x = np.asarray(factor.solve(rhs))
+        self._preconditioner, self._last_solution = factor, x
+        return x
 
     @staticmethod
     def _keys_of(N: sp.csc_matrix) -> NDArray[Any]:
@@ -181,36 +260,35 @@ def spsolve(
     the solvers then raise: scikit-sparse's ``CholmodNotPositiveDefiniteError``,
     scipy's ``RuntimeError``.)
 
-    With scikit-sparse (>= 0.5), a ``cache`` keeps CHOLMOD's analysis for the
-    next system of the same sparsity (see :class:`FactorCache`).
+    A ``cache`` keeps CHOLMOD's analysis for the next system of the same
+    sparsity, and solves the next systems by preconditioned conjugate gradients
+    until :meth:`FactorCache.new_stage` (see :class:`FactorCache`).
     """
     rhs = np.asarray(sp.csr_matrix(sparse_X.T.dot(dense_b)).toarray(), dtype=np.float64)
-    if _CholeskyFactor is not None:
-        factor = (cache if cache is not None else FactorCache()).factorise(
-            sparse_X.T.dot(sparse_X), damping
+    if _CholeskyFactor is None:
+        warnings.warn(
+            "scikit-sparse (>= 0.5, with suitesparse) is not installed - NICP will "
+            "run considerably slower. If possible install it."
         )
-        return np.asarray(factor.solve(rhs))
+    if cache is None:
+        cache = FactorCache(cg_max_iters=0)
+    return cache.solve(sparse_X.T.dot(sparse_X), rhs, damping)
 
-    # fallback to the (slower) scipy solve
+
+def _superlu(N: sp.csc_matrix, damping: float) -> Any:
+    # scipy's fallback. The normal equations are symmetric positive definite: factorise them as such, with a
+    # symmetric fill-reducing ordering and no pivoting. spsolve's general LU (COLAMD ordering, partial pivoting) was
+    # 4.5x slower on a 53k-vertex template (39 s a solve against 8.5 s), for the same solution to 1e-10.
     from scipy.sparse.linalg import splu
 
-    warnings.warn(
-        "scikit-sparse (>= 0.5, with suitesparse) is not installed - NICP will "
-        "run considerably slower. If possible install it."
-    )
-    normal = sparse_X.T.dot(sparse_X).tocsc()
     if damping:
-        normal = normal + damping * sp.identity(normal.shape[0], format="csc")
-    # The normal equations are symmetric positive definite: factorise them as such, with a symmetric
-    # fill-reducing ordering and no pivoting. spsolve's general LU (COLAMD ordering, partial pivoting) was 4.5x
-    # slower on a 53k-vertex template (39 s a solve against 8.5 s), for the same solution to 1e-10.
-    factor = splu(
-        normal,
+        N = sp.csc_matrix(N + damping * sp.identity(N.shape[0], format="csc"))
+    return splu(
+        N,
         permc_spec="MMD_AT_PLUS_A",
         diag_pivot_thresh=0.0,
         options=dict(SymmetricMode=True),
     )
-    return factor.solve(rhs)
 
 
 def node_arc_incidence_matrix(source: TriMesh) -> tuple[sp.coo_matrix, NDArray[Any]]:
@@ -652,6 +730,8 @@ def non_rigid_icp_generator(
     for i, (alpha, beta, gamma) in enumerate(
         zip(stiffness_weights, landmark_weights, data_weights), 1
     ):
+        # a new stiffness (and landmark and data weights): the last factor no longer preconditions well
+        factor_cache.new_stage()
         if isinstance(alpha, np.ndarray):
             # stiffness is provided per-vertex
             if alpha.shape[0] != source.n_points:

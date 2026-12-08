@@ -148,7 +148,7 @@ def test_the_factor_cache_keeps_the_analysis_while_the_pattern_is_within_it(
         np.where(np.arange(4) == 3, 0.0, rs.randn(12, 4))
     )  # column 3 empty: fewer entries
     fewer.eliminate_zeros()
-    cache = nicp.FactorCache()
+    cache = nicp.FactorCache(cg_max_iters=0)  # factorise every system
     b = sp.csr_matrix(rs.randn(12, 2))
     nicp.spsolve(full, b, damping=1e-3, cache=cache)
     x = nicp.spsolve(fewer, b, damping=1e-3, cache=cache)
@@ -163,7 +163,7 @@ def test_the_factor_cache_keeps_the_analysis_while_the_pattern_is_within_it(
         atol=1e-10,
     )
     # a system outside the pattern is analysed again, on the union
-    cache2 = nicp.FactorCache()
+    cache2 = nicp.FactorCache(cg_max_iters=0)
     nicp.spsolve(fewer, b, damping=1e-3, cache=cache2)
     nicp.spsolve(full, b, damping=1e-3, cache=cache2)
     assert cache2.n_analyses == 2
@@ -309,3 +309,105 @@ def test_a_singular_system_without_damping_raises(no_cholmod) -> None:
     X, b = _rank_deficient_problem()
     with pytest.warns(UserWarning, match="suitesparse"), pytest.raises(RuntimeError):
         nicp.spsolve(X, b)
+
+
+def _nicp_like_system(weights: Any, alpha: float = 5.0) -> tuple[Any, Any]:
+    # a chain of vertices: the stiffness of their affine transforms, and each vertex's weighted data row
+    rs = np.random.RandomState(4)
+    n = 60
+    edges = np.array([[i, i + 1] for i in range(n - 1)])
+    m = len(edges)
+    M = sp.csr_matrix(
+        (
+            np.r_[-np.ones(m), np.ones(m)],
+            (np.r_[np.arange(m), np.arange(m)], np.r_[edges[:, 0], edges[:, 1]]),
+        ),
+        shape=(m, n),
+    )
+    D = sp.csr_matrix(
+        (
+            np.c_[rs.randn(n, 3), np.ones(n)].ravel(),
+            (np.repeat(np.arange(n), 4), np.arange(4 * n)),
+        ),
+        shape=(n, 4 * n),
+    )
+    X = sp.vstack([alpha * sp.kron(M, sp.identity(4)), sp.diags(weights) @ D]).tocsr()
+    b = sp.csr_matrix(
+        np.vstack([np.zeros((4 * m, 3)), rs.randn(n, 3) * weights[:, None]])
+    )
+    return X, b
+
+
+def _direct(X: Any, b: Any, damping: float) -> Any:
+    N = (X.T @ X).toarray() + damping * np.eye(X.shape[1])
+    return np.linalg.solve(N, (X.T @ b).toarray())
+
+
+def test_within_a_stage_the_cache_solves_by_preconditioned_conjugate_gradients(
+    no_cholmod,
+) -> None:
+    # the weights of a few vertices change from one system to the next, as NICP's do within a stage
+    rs = np.random.RandomState(5)
+    weights = np.ones(60)
+    cache = nicp.FactorCache()
+    for _ in range(4):
+        X, b = _nicp_like_system(weights)
+        with pytest.warns(UserWarning, match="scikit-sparse"):
+            x = nicp.spsolve(X, b, damping=1e-6, cache=cache)
+        expected = _direct(X, b, 1e-6)
+        np.testing.assert_allclose(x, expected, atol=1e-5 * np.abs(expected).max())
+        weights = weights.copy()
+        weights[rs.choice(60, 3, replace=False)] = rs.choice([0.0, 1.0], 3)
+    assert cache.n_factorisations == 1 and cache.n_cg_solves == 3
+    # a new stage factorises again
+    cache.new_stage()
+    with pytest.warns(UserWarning):
+        nicp.spsolve(*_nicp_like_system(weights, alpha=0.5), damping=1e-6, cache=cache)
+    assert cache.n_factorisations == 2
+
+
+def test_the_cache_factorises_a_system_conjugate_gradients_does_not_solve_in_time(
+    no_cholmod,
+) -> None:
+    cache = nicp.FactorCache(cg_max_iters=1)
+    X, b = _nicp_like_system(np.ones(60), alpha=5.0)
+    with pytest.warns(UserWarning):
+        nicp.spsolve(X, b, damping=1e-6, cache=cache)
+        # far from the factorised one: one iteration is not enough, and it is factorised
+        X2, b2 = _nicp_like_system(
+            np.where(np.arange(60) % 2 == 0, 1.0, 0.0), alpha=0.05
+        )
+        x = nicp.spsolve(X2, b2, damping=1e-6, cache=cache)
+    assert cache.n_factorisations == 2 and cache.n_cg_solves == 0
+    np.testing.assert_allclose(x, _direct(X2, b2, 1e-6), rtol=1e-8, atol=1e-10)
+
+
+def _bumpy(n: int, height: float) -> Any:
+    # not flat: a flat source leaves its transforms' z column undetermined, and conjugate gradients' small
+    # residual then moves the solution in that direction
+    from menpo.shape import TriMesh
+
+    grid = _grid(n)
+    x, y = grid.points[:, 0], grid.points[:, 1]
+    z = height * np.cos(3 * x) * np.cos(2 * y)
+    return TriMesh(np.column_stack([x, y, z]), grid.trilist)
+
+
+def test_conjugate_gradients_does_not_change_the_fit(monkeypatch, no_cholmod) -> None:
+    source = _bumpy(9, 0.05)
+    target = Translation([0.02, 0.01, 0.0]).apply(_bumpy(9, 0.08))
+    kwargs = dict(stiffness_weights=[10, 5, 2])
+    with pytest.warns(UserWarning):
+        with_cg = nicp.non_rigid_icp(source, target, **kwargs)
+    monkeypatch.setattr(nicp.FactorCache, "__init__", _no_cg_init)
+    with pytest.warns(UserWarning):
+        without = nicp.non_rigid_icp(source, target, **kwargs)
+    np.testing.assert_allclose(with_cg.points, without.points, atol=1e-6)
+    assert with_cg.points.shape == source.points.shape
+
+
+_real_init = nicp.FactorCache.__init__
+
+
+def _no_cg_init(self: Any, cg_max_iters: int = 15, cg_rtol: float = 1e-6) -> None:
+    _real_init(self, cg_max_iters=0, cg_rtol=cg_rtol)
