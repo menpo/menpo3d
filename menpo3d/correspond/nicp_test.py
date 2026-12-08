@@ -548,3 +548,15 @@ def test_active_non_rigid_icp_works_whatever_the_targets_frame(no_cholmod) -> No
     )
     extent = np.linalg.norm(target.range())
     assert np.linalg.norm(result.points - target.points, axis=1).mean() < 0.01 * extent
+
+
+def test_a_source_wound_the_other_way_says_so(no_cholmod) -> None:
+    # its normals point away from the target's: no vertex could be matched
+    target = _grid(7, z=0.0)
+    reversed_source = _TriMesh(target.points + [0.01, 0, 0.02], target.trilist[:, ::-1])
+    with pytest.raises(ValueError, match="wind the other way"):
+        non_rigid_icp(reversed_source, target, stiffness_weights=[10])
+    # wound the same way, it fits
+    same = _TriMesh(target.points + [0.01, 0, 0.02], target.trilist)
+    with pytest.warns(UserWarning):
+        non_rigid_icp(same, target, stiffness_weights=[10], damping=1e-6)
