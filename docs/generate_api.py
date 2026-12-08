@@ -28,7 +28,6 @@ MODULES = [
     "mesh",
     "morphablemodel",
     "rasterize",
-    "result",
     "unwrap",
     "visualize",
 ]

@@ -104,6 +104,5 @@ API Documentation
   api/mesh
   api/morphablemodel
   api/rasterize
-  api/result
   api/unwrap
   api/visualize
