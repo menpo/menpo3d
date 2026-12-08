@@ -17,6 +17,13 @@ LucasKanadeMMFitter
   :inherited-members:
   :show-inheritance:
 
+MultilinearModel
+----------------
+.. autoclass:: MultilinearModel
+  :members:
+  :inherited-members:
+  :show-inheritance:
+
 SimultaneousForwardAdditive
 ---------------------------
 .. autoclass:: SimultaneousForwardAdditive

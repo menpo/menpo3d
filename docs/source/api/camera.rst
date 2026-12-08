@@ -31,6 +31,10 @@ PerspectiveProjection
   :inherited-members:
   :show-inheritance:
 
+image_centre
+------------
+.. autofunction:: image_centre
+
 pinhole_intrinsic_matrix
 ------------------------
 .. autofunction:: pinhole_intrinsic_matrix

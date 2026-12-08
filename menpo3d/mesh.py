@@ -7,7 +7,7 @@ import numpy as np
 from menpo.base import copy_landmarks_and_path
 from menpo.shape import ColouredTriMesh, TexturedTriMesh, TriMesh
 
-from .io.input.mesh.stl import merge_points
+from .io.input.mesh.stl import merge_points as _merge_points
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -75,7 +75,7 @@ def merge_duplicate_points(
         columns.append(mesh.tcoords.points)
     if isinstance(mesh, ColouredTriMesh):
         columns.append(mesh.colours)
-    _, index = merge_points(np.hstack(columns).astype(np.float64, copy=False))
+    _, index = _merge_points(np.hstack(columns).astype(np.float64, copy=False))
     # the new points are numbered in order of first appearance: this is the
     # first point of the mesh that has each number
     first_of_each = np.unique(index, return_index=True)[1]

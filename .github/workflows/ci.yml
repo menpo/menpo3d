@@ -86,8 +86,5 @@ jobs:
         run: |
           uv venv --python 3.13 .venv-docs
           uv pip install --python .venv-docs -r docs/requirements.txt .
-      - name: Build the docs
-        run: .venv-docs/bin/python -m sphinx -b html -j auto docs/source docs/_build 2>&1 | tee docs-build.log
-      - name: Autodoc must be able to import everything, and the cross-references must resolve
-        run: |
-          if grep -E "autodoc: failed to import|sphinxmapxrefrole\] - Failed" docs-build.log; then exit 1; fi
+      - name: Build the docs (any warning fails it, e.g. autodoc failing to import a module or a :map: with no target)
+        run: .venv-docs/bin/python -m sphinx -b html -W --keep-going -j auto docs/source docs/_build
