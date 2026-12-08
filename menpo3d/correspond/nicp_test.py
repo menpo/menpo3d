@@ -15,6 +15,7 @@ import scipy.sparse as sp
 
 import menpo3d.io as m3io
 from menpo.shape import PointCloud, TriMesh as _TriMesh
+from menpo.shape.mesh.closest_point import ClosestPointLocator
 from menpo.transform import AlignmentAffine, Rotation, UniformScale
 from menpo.transform import Translation
 from menpo3d.correspond import nicp, non_rigid_icp
@@ -560,3 +561,22 @@ def test_a_source_wound_the_other_way_says_so(no_cholmod) -> None:
     same = _TriMesh(target.points + [0.01, 0, 0.02], target.trilist)
     with pytest.warns(UserWarning):
         non_rigid_icp(same, target, stiffness_weights=[10], damping=1e-6)
+
+
+def test_non_rigid_icp_gives_the_nearest_point_search_its_workers(
+    monkeypatch, no_cholmod
+) -> None:
+    seen = []
+    real = ClosestPointLocator.from_trimesh.__func__
+
+    def spy(cls, trimesh, workers=1):
+        seen.append(workers)
+        return real(cls, trimesh, workers=workers)
+
+    monkeypatch.setattr(ClosestPointLocator, "from_trimesh", classmethod(spy))
+    source = _grid(5, z=0.05)
+    target = Translation([0.01, 0.0, 0.0]).apply(_grid(5, z=0.05))
+    with pytest.warns(UserWarning):
+        non_rigid_icp(source, target, stiffness_weights=[10], damping=1e-6, workers=3)
+        non_rigid_icp(source, target, stiffness_weights=[10], damping=1e-6)
+    assert seen == [3, -1]

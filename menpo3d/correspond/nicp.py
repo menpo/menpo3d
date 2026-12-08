@@ -353,6 +353,7 @@ def non_rigid_icp(
     landmark_weights: Sequence[float | None] | None = ...,
     damping: float = ...,
     exclude_boundary: bool = ...,
+    workers: int = ...,
     generate_instances: Literal[False] = ...,
     verbose: bool = ...,
 ) -> MeshT: ...
@@ -367,6 +368,7 @@ def non_rigid_icp(
     landmark_weights: Sequence[float | None] | None = ...,
     damping: float = ...,
     exclude_boundary: bool = ...,
+    workers: int = ...,
     *,
     generate_instances: Literal[True],
     verbose: bool = ...,
@@ -381,6 +383,7 @@ def non_rigid_icp(
     landmark_weights: Sequence[float | None] | None = None,
     damping: float = 0.0,
     exclude_boundary: bool = False,
+    workers: int = -1,
     generate_instances: bool = False,
     verbose: bool = False,
 ) -> MeshT | Iterator[tuple[MeshT, dict[str, Any]]]:
@@ -401,6 +404,10 @@ def non_rigid_icp(
     vertices whose nearest point is on a triangle at the target's boundary: set
     it when the target covers only part of the source (a partial scan), so the
     rest of the source is not dragged onto the target's edge.
+
+    ``workers`` is the number of threads that find the target's nearest points
+    each iteration (as SciPy's ``workers``: ``-1``, the default, uses every CPU;
+    ``1`` finds them in turn).
     """
     # call the generator version of NICP, always returning a generator
     generator = non_rigid_icp_generator(
@@ -414,6 +421,7 @@ def non_rigid_icp(
         data_weights=data_weights,
         damping=damping,
         exclude_boundary=exclude_boundary,
+        workers=workers,
     )
     # the handler decides whether the user get's details and each iteration
     # returned, or just the final result.
@@ -432,6 +440,7 @@ def active_non_rigid_icp(
     model_mean_landmarks: LabelledPointUndirectedGraph | PointCloud | None = ...,
     damping: float = ...,
     exclude_boundary: bool = ...,
+    workers: int = ...,
     generate_instances: Literal[False] = ...,
     verbose: bool = ...,
 ) -> MeshT: ...
@@ -447,6 +456,7 @@ def active_non_rigid_icp(
     model_mean_landmarks: LabelledPointUndirectedGraph | PointCloud | None = ...,
     damping: float = ...,
     exclude_boundary: bool = ...,
+    workers: int = ...,
     *,
     generate_instances: Literal[True],
     verbose: bool = ...,
@@ -462,6 +472,7 @@ def active_non_rigid_icp(
     model_mean_landmarks: LabelledPointUndirectedGraph | PointCloud | None = None,
     damping: float = 0.0,
     exclude_boundary: bool = False,
+    workers: int = -1,
     generate_instances: bool = False,
     verbose: bool = False,
 ) -> MeshT | Iterator[tuple[MeshT, dict[str, Any]]]:
@@ -482,6 +493,10 @@ def active_non_rigid_icp(
     vertices whose nearest point is on a triangle at the target's boundary: set
     it when the target covers only part of the source (a partial scan), so the
     rest of the source is not dragged onto the target's edge.
+
+    ``workers`` is the number of threads that find the target's nearest points
+    each iteration (as SciPy's ``workers``: ``-1``, the default, uses every CPU;
+    ``1`` finds them in turn).
     """
     model_mean = model.mean()
 
@@ -533,6 +548,7 @@ def active_non_rigid_icp(
         v_i_update_func=project_onto_model,
         damping=damping,
         exclude_boundary=exclude_boundary,
+        workers=workers,
         verbose=verbose,
     )
     # the handler decides whether the user get's details and each iteration
@@ -582,6 +598,7 @@ def non_rigid_icp_generator(
     v_i_update_func: Callable[[MeshT], MeshT] | None = None,
     damping: float = 0.0,
     exclude_boundary: bool = False,
+    workers: int = -1,
     verbose: bool = False,
 ) -> Iterator[tuple[MeshT, dict[str, Any]]]:
     r"""
@@ -601,6 +618,10 @@ def non_rigid_icp_generator(
     vertices whose nearest point is on a triangle at the target's boundary: set
     it when the target covers only part of the source (a partial scan), so the
     rest of the source is not dragged onto the target's edge.
+
+    ``workers`` is the number of threads that find the target's nearest points
+    each iteration (as SciPy's ``workers``: ``-1``, the default, uses every CPU;
+    ``1`` finds them in turn).
     """
 
     # If landmarks are provided, we should always start with a simple
@@ -657,7 +678,7 @@ def non_rigid_icp_generator(
     M_kron_G_s = sp.kron(M_s, G)
 
     # build octree for finding closest points on target.
-    closest_points_on_target = ClosestPointLocator.from_trimesh(target)
+    closest_points_on_target = ClosestPointLocator.from_trimesh(target, workers=workers)
 
     # save out the target normals. We need them for the weight matrix.
     target_tri_normals = target.tri_normals()
