@@ -24,6 +24,20 @@ PointGraphViewer3d
   :inherited-members:
   :show-inheritance:
 
+Renderer3d
+----------
+.. autoclass:: Renderer3d
+  :members:
+  :inherited-members:
+  :show-inheritance:
+
+SurfaceViewer3d
+---------------
+.. autoclass:: SurfaceViewer3d
+  :members:
+  :inherited-members:
+  :show-inheritance:
+
 TexturedTriMeshViewer3d
 -----------------------
 .. autoclass:: TexturedTriMeshViewer3d

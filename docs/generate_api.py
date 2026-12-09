@@ -15,8 +15,6 @@ import re
 import sys
 from pathlib import Path
 
-os.environ.setdefault("ETS_TOOLKIT", "null")
-
 DOCS = Path(__file__).parent
 ROOT = DOCS.parent
 sys.path.insert(0, str(ROOT))
@@ -27,6 +25,7 @@ MODULES = [
     "extractimage",
     "io",
     "math",
+    "mesh",
     "morphablemodel",
     "rasterize",
     "result",
