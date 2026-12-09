@@ -22,7 +22,45 @@ For releases before 0.10.0 see the `GitHub releases <https://github.com/menpo/me
   to set the number on the model and put it back afterwards (not restored if anything
   raised in between).
 
+**Breaking: 3D Morphable Model fitting moved to menpofit** (``menpofit.morphable_model``, ``pip install
+menpofit[3d]``) (`#127`_). ``LucasKanadeMMFitter``, the algorithms ``SimultaneousForwardAdditive`` and
+``WibergForwardAdditive``, the fitting results ``menpo3d.result`` and ``menpo3d.morphablemodel.result``, and
+``menpo3d.checks`` (which only the fitter used) are removed. The models (``ColouredMorphableModel``,
+``TexturedMorphableModel``, ``ShapeModel``, ``MultilinearModel``), the cameras and the rasterizer stay:
+``menpofit.morphable_model`` fits menpo3d's ``ColouredMorphableModel`` with its cameras.
+
+NICP's ``workers`` (below) needs menpo 0.13.0rc6 or later, whose ``ClosestPointLocator`` takes ``workers``
+(menpo/menpo#977) (`#131`_).
+
 New:
+
+- NICP finds the target's nearest points with every CPU (`#131`_): ``non_rigid_icp``,
+  ``active_non_rigid_icp`` and ``non_rigid_icp_generator`` take ``workers`` (``-1``, the default, uses
+  every CPU; ``1`` finds them in turn), given to menpo's ``ClosestPointLocator``. A fit of a 53,215-vertex
+  face took 33.6 s against 39.1 s with one worker, and the fits are identical.
+- Without scikit-sparse, NICP's solves are about 4.5x faster (`#121`_): the normal equations are
+  symmetric positive definite, and are now factorised as such (SuperLU in symmetric mode, with the
+  ``MMD_AT_PLUS_A`` symmetric fill-reducing ordering and no pivoting). ``spsolve``'s general LU took
+  38-46 s for a solve on the 53,349-vertex builtin template, against 8.5-8.9 s, for the same solution
+  to 1e-10.
+- NICP keeps CHOLMOD's analysis across its iterations (`#122`_): ``FactorCache`` analyses the
+  systems' sparsity once and refactorises each iteration's values on it. Template onto james: 90 s,
+  against 190 s with SciPy's symmetric SuperLU (`#121`_) and 770 s with ``spsolve``.
+- NICP solves the systems within a stiffness stage by conjugate gradients, preconditioned with the
+  stage's factorisation and started from the last solution (`#124`_): a whole fit is 14-18% faster,
+  with the same correspondence error to 1e-4 mm. ``FactorCache`` takes ``cg_max_iters`` (default
+  ``15``; ``0`` factorises every system) and ``cg_rtol`` (default ``1e-6``).
+- ``non_rigid_icp``, ``active_non_rigid_icp`` and ``non_rigid_icp_generator`` take
+  ``exclude_boundary`` (default ``False``, as before), which leaves out of each solve the vertices whose
+  nearest point is on the target's boundary: for a target that covers only part of the source (`#125`_).
+  On faces with a quarter cut away, the mean correspondence error over the part they cover went from
+  5.44 to 3.20 mm.
+- PLY export keeps a ``ColouredTriMesh``'s colours, as 8-bit ``red``, ``green`` and ``blue`` (and
+  ``alpha`` for four channels; one grey channel is written as all three) (`#129`_). Exporting one to OBJ
+  warns that the colours are left out (OBJ has no standard per-vertex colour); both lost them silently.
+- ``GLRasterizer`` takes ``cull_backfaces`` (default ``True``, as before) (`#123`_).
+- ``MultilinearModel`` is exported from ``menpo3d.morphablemodel`` (it was importable only from
+  ``menpo3d.morphablemodel.multilinear_model``) (`#132`_).
 
 - ``menpo3d.mesh.merge_duplicate_points(mesh, return_index=False)`` for a ``TriMesh``,
   ``ColouredTriMesh`` or ``TexturedTriMesh`` merges the points whose position, texture
@@ -39,9 +77,9 @@ New:
 Fixed:
 
 - ``export_textured_mesh`` passes its keyword arguments (such as ``binary=True`` for a PLY)
-  on to the mesh exporter. They were dropped.
+  on to the mesh exporter. They were dropped (`#107`_).
 - ``import_meshes`` loads the texture that sits next to a mesh, as ``import_mesh`` does, and
-  ``textures=False`` now skips it. The argument was passed under a name the importers do not
+  ``textures=False`` now skips it (`#107`_). The argument was passed under a name the importers do not
   read, so no texture was ever loaded.
 - NICP no longer hangs in a Jupyter notebook: hiding the prints of METIS closed
   ``sys.stdout``, which hangs in ipykernel 6. It redirects the file descriptor and restores
@@ -103,6 +141,47 @@ Fixed:
   itself kept the wrong surface where triangles overlap at different depths.
   ``rasterize_shape_image_from_barycentric_coordinate_images`` has a channel per coordinate: it took
   the mesh's colour channels, and crashed for one-channel colours.
+- Mesh landmarks and colours (`#120`_):
+
+  - ``import_mesh`` and ``import_meshes`` attach the ``.lm3``, ``.pts3``, ``.bnd`` and ``.lan``
+    files next to a mesh: ``import_mesh`` read the files it found with menpo's *image* landmark
+    importers and raised, and ``import_meshes`` used menpo's image landmark resolver, which found
+    none. menpo3d's ``same_name_landmark``, now the default of ``import_meshes`` and
+    ``import_landmark_file``, names a file's single group after its type (``LM3``, ``BND``...).
+  - ``.pts3`` landmarks are 3D and as written: menpo's 2D PTS importer kept two coordinates and
+    subtracted 1 from them.
+  - PLY colours are in [0, 1] whatever their type: float colours were cast to 8-bit integers and
+    then divided by 255, nearly black.
+  - WRL colours follow ``colorIndex`` (they were taken in the points' order), and per-face colours
+    (``colorPerVertex FALSE``) are left out with a warning instead of being put on the vertices.
+    Where the texture coordinates make each face corner a point of its own, the points keep their
+    vertex's colour (the colours were dropped).
+- ``per_vertex_occlusion`` (and ``extract_per_vertex_colour_with_occlusion``) works and agrees with
+  ``per_vertex_occlusion_accurate`` (`#123`_). It always crashed (a float image height); it compared
+  a squared distance with a threshold in units of length, so what was visible depended on the
+  mesh's scale; it looked from +z where the accurate version looks from -z, and culled back faces,
+  so it depended on the triangles' winding; and at the mesh's edges its interpolated surface mixed
+  the background in. It now looks from -z (the smaller z nearer, as the CPU rasterizer and meshes in
+  an image), whatever the winding, compares a distance (``err_proportion`` defaults to ``1e-2`` of
+  the mesh's z range; it was ``1e-4``), and takes the surface at the nearest of the four surrounding
+  pixels the mesh covers. It agrees with the accurate version on every vertex of stacked grids and
+  on 99% of the bunny's.
+- NICP works with scikit-sparse 0.5 (`#122`_). scikit-sparse 0.5 removed ``cholesky_AAt``, so NICP
+  silently fell back to SciPy, warning that SuiteSparse was not installed. It now uses
+  ``CholeskyFactor``. scikit-sparse < 0.5 is no longer supported: with it, NICP falls back to SciPy.
+- NICP (`#125`_): ``damping`` pulls the transforms towards the identity (it leaves the deformation as
+  it is), not towards zero, which collapsed it; a vertex in no triangle no longer makes the system's
+  blocks too narrow to stack; two landmarks on one vertex both count (the second had an empty row);
+  ``lm_err`` is the landmarks' mean distance in the target's units (it was a sum of per-coordinate
+  absolute values in the normalised frame); active NICP projects onto the model in the model's frame
+  (in the target's, it was right only for a target already in the model's frame). Without
+  ``damping`` or ``exclude_boundary``, a fit is unchanged.
+- NICP raises a ``ValueError`` when the source's triangles wind the other way from the target's
+  (`#130`_), saying how to reverse them: every vertex had no weight, and the solve failed as singular
+  (or, with landmarks, followed the landmarks only).
+- ``MultilinearModel.project`` fits every model's weights, by least squares from the sum of their
+  means (`#128`_): it subtracted only the first model's mean and gave the others zero weights, so
+  ``project(instance(w))`` did not give back ``w``. Its argument is named ``instance`` (it was ``v``).
 
 Also fixed (`#97`_): ``mesh.view_landmarks()`` (and ``view_landmarks()`` on a point cloud) raised
 ``ValueError: Invalid RGBA argument: None`` unless a ``marker_colour`` was given. menpo passes
@@ -138,9 +217,10 @@ and ``Result.final_error`` / ``initial_error`` had no default for ``compute_erro
 The package ships ``py.typed`` (`#106`_): mypy and other type checkers use its annotations in the code that
 uses it.
 
-CI tests Python 3.11 and 3.15, and runs ``mypy`` and ``ty`` (a second type checker) on each of them. The
+CI tests Python 3.11 and 3.15, and runs ``mypy`` and ``ty`` (a second type checker) on each of them (`#109`_). The
 ``test_export_landmark_ljson`` test writes a real file and reads it back, instead of expecting menpo to call
-``json.dump``, which menpo 0.13 no longer does.
+``json.dump``, which menpo 0.13 no longer does. The type check resolves every import of a menpo package: it no
+longer lets ``menpowidgets``, ``mayavi`` and ``vtk`` go unresolved (`#110`_).
 
 The CPU rasterizer gives its masked images their mask as an array, not a ``BooleanImage`` (`#108`_): menpo is making
 ``BooleanImage`` a deprecated name for an ``Image`` of ``bool`` pixels (menpo/menpo#923). The images are the same,
@@ -154,18 +234,45 @@ adds, and ``ClosestPointLocator`` is in ``menpo.shape.mesh.closest_point``. ``me
 ``menpo3d.closest_point`` still work but warn (a ``MenpoDeprecationWarning``) and call menpo's, and are no longer in
 the API docs. Composing menpo's homogeneous transforms needs no casts (menpo/menpo#927).
 
+**Documentation.** Every public class and function has its API page (`#132`_): ``menpo3d.mesh`` is generated
+with the rest, and ``camera.image_centre``, ``visualize.Renderer3d`` and ``visualize.SurfaceViewer3d`` have pages.
+CI builds the docs with ``-W``, so any warning fails it, and its workflow file parses again (`#133`_). The links
+point at https://menpo.github.io, as menpo.org no longer serves the Menpo website (`#102`_).
+
+Module-level imports go at the top of the file, which ruff checks (``E402``) (`#126`_). The OBJ, STL and
+triangulation modules' docstrings are their docstrings (``__doc__`` was ``None``).
+
 Github Pull Requests
 ....................
+- `#127`_ Remove the 3D Morphable Model fitting: it is menpofit.morphable_model (@patricksnape)
+- `#131`_ NICP finds the nearest points with every CPU (@patricksnape)
+- `#133`_ CI's workflow file parses again: quote the docs step's name (@patricksnape)
+- `#132`_ Every public class and function has its API page, and CI fails on any docs warning (@patricksnape)
+- `#130`_ NICP says when the source's triangles wind the other way from the target's (@patricksnape)
+- `#128`_ MultilinearModel.project fits every model's weights (@patricksnape)
+- `#129`_ PLY export keeps a ColouredTriMesh's colours; OBJ export says it leaves them out (@patricksnape)
+- `#125`_ NICP fixes: damping, landmarks, lm_err, active NICP's frame, an unreferenced vertex, exclude_boundary (@patricksnape)
+- `#126`_ Module-level imports go at the top of the file (ruff E402) (@patricksnape)
+- `#124`_ NICP solves within a stiffness stage by conjugate gradients (@patricksnape)
+- `#120`_ Mesh landmark files are attached, .pts3 is 3D, PLY float and WRL indexed colours are right (@patricksnape)
+- `#121`_ NICP's scipy fallback factorises the normal equations as symmetric: 4.5x faster (@patricksnape)
+- `#123`_ Rendered per-vertex occlusion works and agrees with the accurate one (@patricksnape)
+- `#122`_ NICP uses scikit-sparse 0.5's CHOLMOD and keeps its analysis across iterations: 8.6x faster (@patricksnape)
 - `#118`_ The principal point is the image's centre; PnP starts from its initial pose (@patricksnape)
 - `#115`_ The OpenGL rasterizer draws upright, at menpo's pixel centres, with the right triangles (@patricksnape)
 - `#116`_ The CPU rasterizer covers edges, leaves no holes, and can interpolate for a perspective camera (@patricksnape)
 - `#114`_ The CPU rasteriser uses bounded memory (@patricksnape)
 - `#113`_ Type ShapeModel by its shapes, and check the shape model before masking it (@patricksnape)
 - `#112`_ Use menpo's barycentric methods; deprecate menpo3d.barycentric and menpo3d.closest_point (@patricksnape)
+- `#111`_ Type the models by their instances (@patricksnape)
+- `#110`_ Resolve every import of a menpo package in the type check (@patricksnape)
+- `#109`_ Require Python 3.11; check types with ty and on every tested Python (@patricksnape)
 - `#108`_ The CPU rasterizer builds its masks without BooleanImage (@patricksnape)
+- `#107`_ Fix export_textured_mesh options and import_meshes textures (@patricksnape)
 - `#106`_ Ship ``py.typed``, so that type checkers use the annotations (@patricksnape)
 - `#104`_ Annotate every function and check the types in CI (@patricksnape)
 - `#105`_ Fix six bugs found while typing (@patricksnape)
+- `#102`_ Point the links at menpo.github.io (@patricksnape)
 - `#98`_ Use menpo's trimmed PCA models (fitter, MultilinearModel, ShapeModel.project) (@patricksnape)
 - `#99`_ NICP: do not close sys.stdout, add a stability factor to the solve (@patricksnape)
 - `#100`_ NICP: the edge mask is about the boundary triangles of the target (@patricksnape)
@@ -188,6 +295,24 @@ Github Pull Requests
 .. _#116: https://github.com/menpo/menpo3d/pull/116
 .. _#114: https://github.com/menpo/menpo3d/pull/114
 .. _#113: https://github.com/menpo/menpo3d/pull/113
+.. _#102: https://github.com/menpo/menpo3d/pull/102
+.. _#107: https://github.com/menpo/menpo3d/pull/107
+.. _#109: https://github.com/menpo/menpo3d/pull/109
+.. _#110: https://github.com/menpo/menpo3d/pull/110
+.. _#120: https://github.com/menpo/menpo3d/pull/120
+.. _#121: https://github.com/menpo/menpo3d/pull/121
+.. _#122: https://github.com/menpo/menpo3d/pull/122
+.. _#123: https://github.com/menpo/menpo3d/pull/123
+.. _#124: https://github.com/menpo/menpo3d/pull/124
+.. _#125: https://github.com/menpo/menpo3d/pull/125
+.. _#126: https://github.com/menpo/menpo3d/pull/126
+.. _#127: https://github.com/menpo/menpo3d/pull/127
+.. _#128: https://github.com/menpo/menpo3d/pull/128
+.. _#129: https://github.com/menpo/menpo3d/pull/129
+.. _#130: https://github.com/menpo/menpo3d/pull/130
+.. _#131: https://github.com/menpo/menpo3d/pull/131
+.. _#132: https://github.com/menpo/menpo3d/pull/132
+.. _#133: https://github.com/menpo/menpo3d/pull/133
 
 0.10.0 (2026/11/21)
 -------------------
