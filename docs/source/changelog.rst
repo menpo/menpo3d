@@ -5,11 +5,63 @@ Changelog
 
 For releases before 0.10.0 see the `GitHub releases <https://github.com/menpo/menpo3d/releases>`_.
 
-0.11.0 (unreleased)
+0.11.0 (2026/12/10)
 -------------------
 
-**Breaking changes.** menpo3d 0.11 needs **Python >= 3.11**, as menpo 0.13 does, and
-**menpo >= 0.13**, whose PCA models never write to their own arrays (`#98`_):
+**Upgrading from 0.10.** Every change that can break your code or change your
+results, in one line each; the details follow.
+
+*Requirements:* **Python 3.11 or newer** and **menpo 0.13 or newer** (`#98`_,
+`#109`_). Fitting a 3D Morphable Model needs **menpofit 0.9** (below).
+
+*Code that stops working, or does something else:*
+
+- **3D Morphable Model fitting moved to menpofit** (``menpofit.morphable_model``,
+  ``pip install menpofit[3d]``): ``LucasKanadeMMFitter``, its algorithms,
+  ``menpo3d.result``, ``menpo3d.morphablemodel.result`` and ``menpo3d.checks`` are
+  removed (`#127`_).
+- ``MultilinearModel.n_active_components`` is removed: use ``trim_components(n)``
+  (`#98`_).
+- ``MultilinearModel.project`` takes ``instance`` (was ``v``) and fits the weights
+  of every model (`#128`_).
+- ``rasterize_barycentric_coordinate_image`` returns ``(bcoords_image,
+  tri_index_image)``, the other way round from before (`#115`_).
+- ``opengl_clip_matrix`` (and ``opengl_clip_matrix_from_mesh``) draw the image the
+  right way up, with the default ``invert_y_axis``, for any principal point: code
+  that flipped the image, or passed ``invert_y_axis=False``, needs changing (`#115`_).
+- ``rasterize_shape_image_from_barycentric_coordinate_images`` gives a channel per
+  coordinate (it took the mesh's colour channels) (`#116`_).
+- The cameras' default principal point is the image's centre,
+  ``((height - 1) / 2, (width - 1) / 2)``, half a pixel from where it was, and
+  changing ``height`` or ``width`` no longer moves it: a rescaled camera needs its
+  ``principal_point`` set (`#118`_).
+- ``PerspectiveProjection.init_from_2d_projected_shape`` is removed: use
+  ``PerspectiveCamera.init_from_2d_projected_shape`` (`#118`_).
+- ``per_vertex_occlusion`` looks from -z (it looked from +z), and its
+  ``err_proportion`` defaults to ``1e-2`` (was ``1e-4``) (`#123`_).
+- NICP raises a ``ValueError`` when the source's triangles wind the other way from
+  the target's (`#130`_), and uses every CPU by default (``workers=-1``, the same
+  results) (`#131`_). scikit-sparse older than 0.5 is not used: NICP falls back to
+  SciPy (`#122`_).
+- Importing meshes (`#107`_, `#120`_): ``import_meshes`` loads the texture next to
+  each mesh; ``import_mesh`` and ``import_meshes`` attach the ``.lm3``, ``.pts3``,
+  ``.bnd`` and ``.lan`` landmarks next to a mesh, in a group named after the file
+  type (``LM3``...); ``.pts3`` landmarks are 3D, as written; PLY colours are in
+  [0, 1]; WRL colours follow ``colorIndex``.
+
+*Results that change:* the GL rasterizer's triangle index and the CPU
+rasterizer's coverage of edges (`#115`_, `#116`_), PnP translations (half a pixel,
+`#118`_), and NICP with ``damping``, its ``lm_err`` and active NICP (`#125`_).
+
+*Deprecated, still working with a* ``MenpoDeprecationWarning``:
+``menpo3d.barycentric`` and ``menpo3d.closest_point``, which moved into menpo
+(`#112`_). Their mesh methods are menpo's own, and ``import menpo3d`` no longer
+adds them.
+
+*Type checkers only:* every function is annotated and the models are generic in
+their instances (`#104`_, `#111`_, `#113`_).
+
+**menpo 0.13**, whose PCA models never write to their own arrays (`#98`_):
 
 - ``LucasKanadeMMFitter`` no longer deep-copies the morphable model for every scale: each
   scale gets a shallow copy whose shape and texture models are menpo's ``trim_components()``
@@ -29,8 +81,7 @@ menpofit[3d]``) (`#127`_). ``LucasKanadeMMFitter``, the algorithms ``Simultaneou
 ``TexturedMorphableModel``, ``ShapeModel``, ``MultilinearModel``), the cameras and the rasterizer stay:
 ``menpofit.morphable_model`` fits menpo3d's ``ColouredMorphableModel`` with its cameras.
 
-NICP's ``workers`` (below) needs menpo 0.13.0rc6 or later, whose ``ClosestPointLocator`` takes ``workers``
-(menpo/menpo#977) (`#131`_).
+NICP's ``workers`` (below) is given to menpo 0.13's ``ClosestPointLocator`` (menpo/menpo#977) (`#131`_).
 
 New:
 
